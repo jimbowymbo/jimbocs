@@ -64,10 +64,10 @@ export function basesOf(c) {
 }
 
 export function profileOf(c) {
-  const na = isNonAlcoholic(c);
+  const na = (c.q?.alcohol || []).includes('cero') || isNonAlcoholic(c);
   return {
-    sabor: c.q?.sabor || null,                    // null = desconocido (p. ej. cócteles propios)
-    alcohol: na ? ['cero'] : (c.q?.alcohol || null),
+    sabor: c.q?.sabor?.length ? c.q.sabor : null,                    // null = desconocido (p. ej. cócteles propios)
+    alcohol: na ? ['cero'] : (c.q?.alcohol?.length ? c.q.alcohol : null),
     bases: basesOf(c),
     na,
   };

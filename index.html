@@ -211,6 +211,7 @@
           </div>
           <div class="edit-row"><label>Emoji</label><input type="text" id="editEmoji" class="w-emoji"></div>
           <div class="edit-row"><label>Sabor</label><input type="text" id="editTaste"></div>
+          <div class="edit-row edit-row-top"><label>Perfil</label><div class="profile-pick" id="editProfile"></div></div>
           <div class="edit-row"><label>Copa</label><input type="text" id="editGlass"></div>
           <div class="edit-row"><label>Historia</label></div>
           <textarea class="edit-ta mb-s" id="editHistoria"></textarea>
@@ -276,11 +277,13 @@
             <option value="Los Inolvidables">Los Inolvidables</option>
             <option value="Clásicos Contemporáneos">Clásicos Contemporáneos</option>
             <option value="Nueva Era">Nueva Era</option>
+            <option value="De autor">De autor</option>
             <option value="Custom">Personalizado</option>
           </select>
         </div>
         <div class="manual-section"><label class="manual-label">Emoji</label><input type="text" class="edit-input w-emoji" id="mEmoji" placeholder="🍸"></div>
-        <div class="manual-section"><label class="manual-label">Sabor</label><input type="text" class="edit-input" id="mTaste" placeholder="Ej: Seco, herbáceo…"></div>
+        <div class="manual-section"><label class="manual-label">Descripción del sabor</label><input type="text" class="edit-input" id="mTaste" placeholder="Ej: Seco, herbáceo…"></div>
+        <div class="manual-section"><label class="manual-label">Perfil para «¿Qué te apetece?»</label><div class="profile-pick" id="mProfile"></div><p class="hint mt-s">La base (gin, ron…) se deduce sola de los ingredientes.</p></div>
         <div class="manual-section"><label class="manual-label">Historia</label><textarea class="edit-ta" id="mHistoria" placeholder="Breve historia…"></textarea></div>
         <div class="manual-section"><label class="manual-label">Copa</label><input type="text" class="edit-input" id="mGlass" placeholder="Copa de cóctel"></div>
         <div class="manual-section"><label class="manual-label">Preparación</label><textarea class="edit-ta" id="mInstructions" placeholder="Instrucciones…"></textarea></div>

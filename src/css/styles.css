@@ -727,3 +727,10 @@ header::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; h
 .qp-tag.miss { border-color: color-mix(in srgb, var(--err) 45%, transparent); color: var(--err); }
 .quiz-note { font-size: 12.5px; color: var(--ink-3); margin: .2rem 0 .4rem; }
 .quiz-actions { display: flex; gap: 8px; justify-content: center; margin-top: 1rem; flex-wrap: wrap; }
+
+/* Perfil de sabor/graduación en Añadir y Editar */
+.profile-pick { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.pp-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.pp[aria-pressed="true"] { background: var(--chip-on-bg); border-color: var(--chip-on-bg); color: var(--chip-on-ink); }
+.edit-row-top { align-items: flex-start; }
+.edit-row-top > label { padding-top: 6px; }

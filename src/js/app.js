@@ -69,6 +69,29 @@ const QUIZ=[
   {id:'alcohol',q:'¿Cuánto alcohol quieres?',opts:[{label:'Sin alcohol',val:'cero'},{label:'Suave y ligero',val:'suave'},{label:'Medio, lo justo',val:'medio'},{label:'Potente y directo',val:'potente'},{label:'Me es indiferente',val:'any'}]},
   {id:'base',q:'¿Con qué base te apetece?',opts:[{label:'Gin',val:'gin'},{label:'Vodka',val:'vodka'},{label:'Ron',val:'rum'},{label:'Whisky / Bourbon',val:'whisky'},{label:'Tequila / Mezcal',val:'tequila'},{label:'Brandy / Coñac / Pisco',val:'brandy'},{label:'Sin preferencia',val:'any'}]},
 ];
+// --- Perfil (sabor y graduación) de un cóctel, editable por el usuario ------
+const SABORES=[['amargo','Amargo y seco'],['dulce','Dulce y frutal'],['fresco','Fresco y cítrico'],['cremoso','Cremoso o especiado']];
+const GRADOS=[['cero','Sin alcohol'],['suave','Suave'],['medio','Medio'],['potente','Potente'],['','No lo sé']];
+function profileHtml(q){
+  const sab=new Set(q?.sabor||[]),alc=(q?.alcohol||[])[0]||'';
+  return `<div class="pp-row" data-kind="sabor" aria-label="Sabor (puedes elegir varios)">${SABORES.map(([v,l])=>`<button type="button" class="chip pp" data-val="${v}" aria-pressed="${sab.has(v)}">${l}</button>`).join('')}</div>
+    <div class="pp-row" data-kind="alcohol" aria-label="Graduación">${GRADOS.map(([v,l])=>`<button type="button" class="chip pp" data-val="${v}" aria-pressed="${alc===v}">${l}</button>`).join('')}</div>`;
+}
+function readProfile(el){
+  const sabor=[...el.querySelectorAll('[data-kind="sabor"] [aria-pressed="true"]')].map(b=>b.dataset.val);
+  const a=el.querySelector('[data-kind="alcohol"] [aria-pressed="true"]')?.dataset.val||'';
+  return {sabor,alcohol:a?[a]:[]};
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('.profile-pick .pp');if(!b)return;
+  const row=b.parentElement;
+  if(row.dataset.kind==='alcohol')row.querySelectorAll('.pp').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  else b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');
+});
+// Licores del filtro a partir de los ingredientes (antes los propios quedaban vacíos
+// y aparecían con cualquier licor marcado).
+const liquorsFrom=ings=>{const t=ings.map(i=>i.n.toLowerCase()).join(' | ');return LIQUORS.filter(l=>new RegExp('(^|[^a-záéíóúüñç])'+l.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^a-záéíóúüñç])').test(t)||(l==='Rum'&&/\bron\b/.test(t))||(l==='Whisky'&&/whisk|rye|scotch/.test(t)));};
+const buildQ=(ings,prof)=>({sabor:prof.sabor,alcohol:prof.alcohol,base:[],user:true});
 const QUIZ_LABEL=Object.fromEntries(QUIZ.flatMap(q=>q.opts.map(o=>[q.id+':'+o.val,o.label])));
 
 const uPath=s=>`jimbo_data/${currentUser}/${s}`;
@@ -132,7 +155,14 @@ async function loadUserData(){
   if(overrides[68]&&!overrides[50])overrides[50]={...overrides[68],id:50};
   const base = IBA_SEED.map(c => overrides[c.id] ? {...c,...overrides[c.id]} : c);
   const uc=await fbGet(uPath('custom_cocktails'));
-  cocktails=uc?[...base,...Object.values(uc)]:[...base];
+  // Los cócteles propios antiguos se guardaban con un perfil de relleno
+  // (dulce·fresco·medio) que nadie eligió: se trata como «sin perfil».
+  const own=uc?Object.values(uc).map(c=>{
+    const q=c.q;const filler=q&&!q.user&&JSON.stringify(q.sabor)==='["dulce","fresco"]'&&JSON.stringify(q.alcohol)==='["medio"]';
+    const fixed=filler?{...c,q:null}:c;
+    return (fixed.liquors&&fixed.liquors.length)?fixed:{...fixed,liquors:liquorsFrom(fixed.ingredients||[])};
+  }):[];
+  cocktails=[...base,...own];
   cocktails.sort(byName);
   myData=rM?(typeof rM==='object'?rM:JSON.parse(rM)):{};
   if(myData[68]&&!myData[50]){myData[50]=myData[68];delete myData[68];saveMyData();}
@@ -186,7 +216,7 @@ window.render=function(){
   if(q)list=list.filter(c=>c.name.toLowerCase().includes(q)||c.ingredients.some(i=>i.n.toLowerCase().includes(q)));
   if(selectedCat==='x')list=list.filter(c=>c.cat==='Custom');
   else if(selectedCat!=='all')list=list.filter(c=>c.cat===CAT_FILTER[selectedCat]);
-  if(selectedLiquors.size)list=list.filter(c=>!c.liquors||!c.liquors.length||[...selectedLiquors].every(l=>c.liquors.includes(l)));
+  if(selectedLiquors.size)list=list.filter(c=>[...selectedLiquors].every(l=>(c.liquors||[]).includes(l)));
   if(tried)list=list.filter(c=>myData[c.id]&&myData[c.id].tried);
   if(cm)list=list.filter(c=>canMake(c));
   const grid=document.getElementById('grid'),empty=document.getElementById('emptyMsg');
@@ -233,6 +263,7 @@ window.openModal=function(id){
   document.getElementById('editCat').value=c.cat;
   document.getElementById('editEmoji').value=c.emoji||'';
   document.getElementById('editTaste').value=c.taste||'';
+  document.getElementById('editProfile').innerHTML=profileHtml(c.q);
   document.getElementById('editGlass').value=c.glass||'';
   document.getElementById('editHistoria').value=c.historia||'';
   document.getElementById('editInstructions').value=c.instructions||'';
@@ -269,6 +300,9 @@ window.saveCocktailData=async()=>{
   c.instructions=document.getElementById('editInstructions').value.trim();
   const rows=[...document.getElementById('editIngList').querySelectorAll('.ing-item-row')];
   c.ingredients=rows.map(r=>{const ins=r.querySelectorAll('input');return{n:ins[0].value.trim(),a:ins[1].value.trim()};}).filter(i=>i.n);
+  const prof=readProfile(document.getElementById('editProfile'));
+  c.q={...(c.q||{}),sabor:prof.sabor,alcohol:prof.alcohol,user:true};
+  if(!isIBA(c))c.liquors=liquorsFrom(c.ingredients);
   await saveCocktailToDb(c);
   document.getElementById('editDataMsg').textContent='✓ Guardado.';document.getElementById('editDataMsg').className='status-msg ok';
   setTimeout(()=>document.getElementById('editDataMsg').textContent='',2500);
@@ -325,10 +359,11 @@ window.saveManual=async()=>{
   if(!name){document.getElementById('manualMsg').textContent='El nombre es obligatorio.';document.getElementById('manualMsg').className='status-msg err';return;}
   const rows=[...document.getElementById('mIngList').querySelectorAll('.ing-item-row')];
   const ings=rows.map(r=>{const ins=r.querySelectorAll('input');return{n:ins[0].value.trim(),a:ins[1].value.trim()};}).filter(i=>i.n);
-  const c={id:Date.now(),name,cat:document.getElementById('mCat').value,emoji:document.getElementById('mEmoji').value||'🍸',taste:document.getElementById('mTaste').value,historia:document.getElementById('mHistoria').value,glass:document.getElementById('mGlass').value,instructions:document.getElementById('mInstructions').value,ingredients:ings,img:document.getElementById('mImg').value.trim(),liquors:[],q:{sabor:['dulce','fresco'],alcohol:['medio'],base:['otros']}};
+  const c={id:Date.now(),name,cat:document.getElementById('mCat').value,emoji:document.getElementById('mEmoji').value||'🍸',taste:document.getElementById('mTaste').value,historia:document.getElementById('mHistoria').value,glass:document.getElementById('mGlass').value,instructions:document.getElementById('mInstructions').value,ingredients:ings,img:document.getElementById('mImg').value.trim(),liquors:liquorsFrom(ings),q:buildQ(ings,readProfile(document.getElementById('mProfile')))};
   await saveCocktailToDb(c);cocktails.push(c);render();
   ['mName','mEmoji','mTaste','mHistoria','mGlass','mInstructions','mImg'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('mIngList').innerHTML='';
+  document.getElementById('mProfile').innerHTML=profileHtml(null);
   document.getElementById('manualMsg').textContent=`✓ "${sanitize(name)}" añadido.`;document.getElementById('manualMsg').className='status-msg ok';
   setTimeout(()=>document.getElementById('manualMsg').textContent='',3000);
 };
@@ -516,6 +551,7 @@ async function loginAs(username){
     document.getElementById('splashLoading').classList.add('hidden');
     document.getElementById('app').style.display='block';
     buildChips();render();addIngRow();
+    document.getElementById('mProfile').innerHTML=profileHtml(null);
     applyGridSize(gridSize);
     resetSessionTimer();
   },400);
