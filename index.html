@@ -153,6 +153,7 @@
   <button type="button" class="cat-tab chip-cat" onclick="setCat('u',this)">Los Inolvidables</button>
   <button type="button" class="cat-tab chip-cat" onclick="setCat('c',this)">Clásicos Contemporáneos</button>
   <button type="button" class="cat-tab chip-cat" onclick="setCat('n',this)">Nueva Era</button>
+  <button type="button" class="cat-tab chip-cat" onclick="setCat('a',this)">De autor</button>
   <button type="button" class="cat-tab chip-cat" onclick="setCat('x',this)">Custom</button>
 </nav>
 <div class="controls">
@@ -175,6 +176,7 @@
     <div class="modal-body">
       <div class="modal-title" id="modalTitle"></div>
       <div class="modal-cat" id="modalCat"></div>
+      <div class="modal-author" id="modalAuthor" hidden></div>
       <div class="modal-taste" id="modalTaste"></div>
       <div class="tabs">
         <div class="tab active" onclick="switchTab('recipe',this)">Receta</div>
@@ -202,7 +204,7 @@
           <div class="edit-title">Editar datos</div>
           <div class="edit-row"><label>Nombre</label><input type="text" id="editName"></div>
           <div class="edit-row"><label>Categoría</label>
-            <select id="editCat"><option>Los Inolvidables</option><option>Clásicos Contemporáneos</option><option>Nueva Era</option><option>Custom</option></select>
+            <select id="editCat"><option>Los Inolvidables</option><option>Clásicos Contemporáneos</option><option>Nueva Era</option><option>De autor</option><option>Custom</option></select>
           </div>
           <div class="edit-row"><label>Emoji</label><input type="text" id="editEmoji" class="w-emoji"></div>
           <div class="edit-row"><label>Sabor</label><input type="text" id="editTaste"></div>

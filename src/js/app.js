@@ -61,7 +61,7 @@ let _lastActivity=0;
 
 // El límite de intentos lo aplica Firebase Auth en el servidor.
 
-const CAT_FILTER={u:'Los Inolvidables',c:'Clásicos Contemporáneos',n:'Nueva Era',x:'custom'};
+const CAT_FILTER={u:'Los Inolvidables',c:'Clásicos Contemporáneos',n:'Nueva Era',a:'De autor',x:'custom'};
 const LIQUORS=['Gin','Vodka','Rum','Tequila','Whisky','Bourbon','Cognac','Triple Sec','Campari','Vermouth','Champagne','Amaretto','Kahlúa','Mezcal','Absenta','Brandy','Cointreau','Pisco','Cachaça'];
 const QUIZ=[
   {id:'sabor',q:'¿Qué sabor te pide el cuerpo?',opts:[{label:'Amargo y seco',val:'amargo'},{label:'Dulce y frutal',val:'dulce'},{label:'Fresco y cítrico',val:'fresco'},{label:'Cremoso o especiado',val:'cremoso'},{label:'Me da igual',val:'any'}]},
@@ -192,7 +192,7 @@ window.render=function(){
         ${my.tried?'<span class="badge-tried">Probado</span>':''}
       </div>
       <div class="card-body">
-        <div class="card-cat">${sanitize(c.cat)}</div>
+        <div class="card-cat">${sanitize(c.author||c.cat)}</div>
         <div class="card-name">${sanitize(c.name)}</div>
         ${c.taste?`<span class="card-rule" aria-hidden="true"></span><div class="card-taste">${sanitize(c.taste)}</div>`:''}
       </div>
@@ -205,6 +205,8 @@ window.openModal=function(id){
   const c=cocktails.find(x=>x.id===id);if(!c)return;
   document.getElementById('modalTitle').textContent=c.name;
   document.getElementById('modalCat').textContent=c.cat;
+  const by=document.getElementById('modalAuthor');
+  if(by){by.hidden=!c.author;by.innerHTML=c.author?`Creado por <strong>${sanitize(c.author)}</strong>${c.origin?` · ${sanitize(c.origin)}`:''}`:'';}
   document.getElementById('modalTaste').textContent=c.taste||'';
   document.getElementById('modalImgWrap').innerHTML=artHtml(c,artStyle,'modal');
   document.getElementById('modalIngredients').innerHTML=c.ingredients.map(i=>{
