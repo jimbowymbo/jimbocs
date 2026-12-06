@@ -11,6 +11,7 @@ import { IBA_SEED } from './data.js';
 import { artHtml, ART_STYLES } from './art.js';
 import { THEMES, normalizeTheme } from './themes.js';
 import { mountIntro } from './intro.js';
+import { canon, canMakeWith, missingWith, rank } from './match.js';
 
 const dbRef=ref(db);
 const fbGet=async p=>{try{const s=await get(child(dbRef,p));return s.exists()?s.val():null;}catch{return null;}};
@@ -65,9 +66,10 @@ const CAT_FILTER={u:'Los Inolvidables',c:'Clásicos Contemporáneos',n:'Nueva Er
 const LIQUORS=['Gin','Vodka','Rum','Tequila','Whisky','Bourbon','Cognac','Triple Sec','Campari','Vermouth','Champagne','Amaretto','Kahlúa','Mezcal','Absenta','Brandy','Cointreau','Pisco','Cachaça'];
 const QUIZ=[
   {id:'sabor',q:'¿Qué sabor te pide el cuerpo?',opts:[{label:'Amargo y seco',val:'amargo'},{label:'Dulce y frutal',val:'dulce'},{label:'Fresco y cítrico',val:'fresco'},{label:'Cremoso o especiado',val:'cremoso'},{label:'Me da igual',val:'any'}]},
-  {id:'alcohol',q:'¿Cuánto alcohol quieres?',opts:[{label:'Suave y ligero',val:'suave'},{label:'Medio, lo justo',val:'medio'},{label:'Potente y directo',val:'potente'},{label:'Me es indiferente',val:'any'}]},
-  {id:'base',q:'¿Con qué base te apetece?',opts:[{label:'Gin',val:'gin'},{label:'Vodka',val:'vodka'},{label:'Rum / Ron',val:'rum'},{label:'Whisky / Bourbon',val:'whisky'},{label:'Tequila / Mezcal',val:'tequila'},{label:'Sin preferencia',val:'any'}]},
+  {id:'alcohol',q:'¿Cuánto alcohol quieres?',opts:[{label:'Sin alcohol',val:'cero'},{label:'Suave y ligero',val:'suave'},{label:'Medio, lo justo',val:'medio'},{label:'Potente y directo',val:'potente'},{label:'Me es indiferente',val:'any'}]},
+  {id:'base',q:'¿Con qué base te apetece?',opts:[{label:'Gin',val:'gin'},{label:'Vodka',val:'vodka'},{label:'Ron',val:'rum'},{label:'Whisky / Bourbon',val:'whisky'},{label:'Tequila / Mezcal',val:'tequila'},{label:'Brandy / Coñac / Pisco',val:'brandy'},{label:'Sin preferencia',val:'any'}]},
 ];
+const QUIZ_LABEL=Object.fromEntries(QUIZ.flatMap(q=>q.opts.map(o=>[q.id+':'+o.val,o.label])));
 
 const uPath=s=>`jimbo_data/${currentUser}/${s}`;
 const isIBA=c=>IBA_SEED.some(x=>x.id===c.id);
@@ -79,8 +81,10 @@ const byName=(a,b)=>_coll.compare(a.name||'',b.name||'');
 const ADMIN_USER='jimbowymbo';
 const canEdit=c=>!isIBA(c)||currentUser===ADMIN_USER;
 const getImg=c=>c.img||'';
-const canMake=c=>myIngredients.size&&c.ingredients.every(i=>myIngredients.has(i.n));
-const allIngs=()=>{const s=new Set();cocktails.forEach(c=>c.ingredients.forEach(i=>s.add(i.n)));return[...s].sort(_coll.compare);};
+const canMake=c=>canMakeWith(c,myIngredients);
+const haveIng=n=>{const k=canon(n);for(const m of myIngredients)if(canon(m)===k)return true;return false;};
+// Un solo nombre por ingrediente aunque en las recetas se escriba distinto.
+const allIngs=()=>{const m=new Map();cocktails.forEach(c=>c.ingredients.forEach(i=>{const k=canon(i.n);if(k&&!m.has(k))m.set(k,i.n);}));return[...m.values()].sort(_coll.compare);};
 
 const savePrefs=()=>{if(currentUser)fbSet(uPath('prefs'),{gridSize,theme,art:artStyle});};
 const THEME_KEY='jimbo_theme_v2';
@@ -217,7 +221,7 @@ window.openModal=function(id){
   document.getElementById('modalTaste').textContent=c.taste||'';
   document.getElementById('modalImgWrap').innerHTML=artHtml(c,artStyle,'modal');
   document.getElementById('modalIngredients').innerHTML=c.ingredients.map(i=>{
-    const have=myIngredients.has(i.n);
+    const have=haveIng(i.n);
     const cls=myIngredients.size?(have?'ing-name ing-have':'ing-name ing-miss'):'ing-name';
     return `<li><span class="${cls}">${myIngredients.size?(have?'✓ ':'✗ '):''}${sanitize(i.n)}</span><span class="ing-leader" aria-hidden="true"></span><span class="ing-amount">${sanitize(i.a)}</span></li>`;
   }).join('');
@@ -328,7 +332,7 @@ window.saveManual=async()=>{
   document.getElementById('manualMsg').textContent=`✓ "${sanitize(name)}" añadido.`;document.getElementById('manualMsg').className='status-msg ok';
   setTimeout(()=>document.getElementById('manualMsg').textContent='',3000);
 };
-function buildIngGrid(){const all=allIngs(),grid=document.getElementById('ingGrid');grid.innerHTML=all.map(i=>{const sid='ing_'+btoa(unescape(encodeURIComponent(i))).replace(/[^a-z0-9]/gi,'');return `<div class="ing-check"><input type="checkbox" id="${sid}" ${myIngredients.has(i)?'checked':''}><label for="${sid}">${sanitize(i)}</label></div>`;}).join('');}
+function buildIngGrid(){const all=allIngs(),grid=document.getElementById('ingGrid');grid.innerHTML=all.map(i=>{const sid='ing_'+btoa(unescape(encodeURIComponent(i))).replace(/[^a-z0-9]/gi,'');return `<div class="ing-check"><input type="checkbox" id="${sid}" ${haveIng(i)?'checked':''}><label for="${sid}">${sanitize(i)}</label></div>`;}).join('');}
 window.saveIngredients=async()=>{const all=allIngs();myIngredients=new Set();all.forEach(i=>{const sid='ing_'+btoa(unescape(encodeURIComponent(i))).replace(/[^a-z0-9]/gi,'');const el=document.getElementById(sid);if(el&&el.checked)myIngredients.add(i);});await fbSet(uPath('ings'),[...myIngredients]);render();document.getElementById('ingMsg').textContent='✓ Despensa guardada ('+myIngredients.size+' ingredientes).';document.getElementById('ingMsg').className='status-msg ok';setTimeout(()=>document.getElementById('ingMsg').textContent='',3000);};
 window.changePin=async()=>{
   const old=document.getElementById('cpOld').value.trim(),n1=document.getElementById('cpNew').value.trim(),n2=document.getElementById('cpNew2').value.trim();
@@ -352,7 +356,17 @@ window.applyGridSize=val=>{
 window.openQuiz=()=>{quizAnswers={};quizStep=0;renderQuiz();document.getElementById('quizOverlay').classList.add('open');document.body.style.overflow='hidden';};
 window.closeQuiz=()=>{document.getElementById('quizOverlay').classList.remove('open');document.body.style.overflow='';};
 window.closeQuizModal=e=>{if(e.target===document.getElementById('quizOverlay'))closeQuiz();};
-window.quizAnswer=(id,val)=>{quizAnswers[id]=val;quizStep++;if(quizStep>=QUIZ.length)showQuizResult();else renderQuiz();};
+window.quizAnswer=(id,val)=>{
+  quizAnswers[id]=val;quizStep++;
+  // Sin alcohol: la pregunta de la base no tiene sentido.
+  if(QUIZ[quizStep]?.id==='base'&&quizAnswers.alcohol==='cero'){quizAnswers.base='any';quizStep++;}
+  if(quizStep>=QUIZ.length){quizSeen=new Set();showQuizResult();}else renderQuiz();
+};
+let quizSeen=new Set();
+window.quizAgain=()=>showQuizResult();
+// Los botones del HTML no pueden tocar variables del módulo: van por funciones.
+window.quizBack=()=>{quizStep=Math.max(0,quizStep-1);if(QUIZ[quizStep].id==='base'&&quizAnswers.alcohol==='cero')quizStep--;renderQuiz();};
+window.quizRestart=()=>{quizStep=0;quizAnswers={};renderQuiz();};
 function renderQuiz(){
   const body=document.getElementById('quizBody'),q=QUIZ[quizStep],prog=Math.round((quizStep/QUIZ.length)*100);
   body.innerHTML=`<div class="quiz">
@@ -361,46 +375,51 @@ function renderQuiz(){
     <div class="quiz-opts">
       ${q.opts.map(o=>`<button type="button" class="quiz-opt" onclick="quizAnswer('${sanitize(q.id)}','${sanitize(o.val)}')">${sanitize(o.label)}</button>`).join('')}
     </div>
-    ${quizStep>0?`<button type="button" class="link-btn" onclick="quizStep--;renderQuiz()">← Anterior</button>`:''}
+    ${quizStep>0?`<button type="button" class="link-btn" onclick="quizBack()">← Anterior</button>`:''}
   </div>`;
 }
-function scoreMatch(c){
-  const q=c.q||{};let s=0;
-  if(quizAnswers.sabor==='any'||(q.sabor||[]).includes(quizAnswers.sabor))s+=2;
-  if(quizAnswers.alcohol==='any'||(q.alcohol||[]).includes(quizAnswers.alcohol))s+=2;
-  return s;
-}
 function showQuizResult(){
-  // 1. Solo cócteles que el usuario puede preparar
-  let pool=myIngredients.size?cocktails.filter(c=>canMake(c)):cocktails;
-  if(!pool.length)pool=cocktails; // fallback si despensa vacía
-
-  // 2. Filtro DURO por base: si el usuario eligió una base concreta,
-  //    solo se muestran cócteles que la tengan
-  if(quizAnswers.base!=='any'){
-    const filtered=pool.filter(c=>(c.q?.base||[]).includes(quizAnswers.base));
-    if(filtered.length)pool=filtered; // solo aplica si hay resultados
-  }
-
-  // 3. Puntuar por sabor y alcohol
-  const scored=pool.map(c=>({c,s:scoreMatch(c)})).sort((a,b)=>b.s-a.s||Math.random()-.5);
-  const top=scored[0]?.s??0,topPool=scored.filter(x=>x.s===top);
-  for(let i=topPool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[topPool[i],topPool[j]]=[topPool[j],topPool[i]];}
-  const picks=topPool.slice(0,3).map(x=>x.c);
-  if(picks.length<3){const rest=scored.filter(x=>x.s<top);for(let i=0;picks.length<3&&i<rest.length;i++)picks.push(rest[i].c);}
-  const fromPantry=myIngredients.size&&picks.every(c=>canMake(c));
+  const {list,baseRelaxed}=rank(cocktails,quizAnswers,myIngredients);
+  // «Otra ronda»: no repetir lo ya sugerido mientras queden opciones igual de buenas.
+  let fresh=list.filter(x=>!quizSeen.has(x.c.id));
+  if(fresh.length<3){quizSeen=new Set();fresh=list;}
+  const picks=fresh.slice(0,3);picks.forEach(x=>quizSeen.add(x.c.id));
+  const hasPantry=myIngredients.size>0;
+  const allPerfect=picks.length&&picks.every(x=>x.perfect);
+  const allMakeable=hasPantry&&picks.every(x=>!x.missing.length);
+  const asked=['sabor','alcohol','base'].filter(k=>quizAnswers[k]&&quizAnswers[k]!=='any').map(k=>QUIZ_LABEL[k+':'+quizAnswers[k]]);
+  let title=allPerfect?(allMakeable?'Puedes prepararlos esta noche':'Te van a gustar'):'Lo más parecido';
+  let sub=asked.length?asked.join(' · '):'Sin preferencias: sorpresa de la casa';
+  const notes=[];
+  if(!allPerfect)notes.push('No hay suficientes cócteles que cumplan todo lo que pediste; estos son los que más se acercan.');
+  if(baseRelaxed)notes.push('No hay cócteles con esa base en la carta, así que hemos buscado entre todos.');
+  if(!hasPantry)notes.push('Marca tu despensa en Configuración y te diremos cuáles puedes preparar.');
+  else if(!allMakeable)notes.push('Con tu despensa no llegas a todos: te indicamos qué falta.');
+  const tag=(ok,t)=>`<span class="qp-tag${ok?' ok':''}">${ok?'✓ ':''}${sanitize(t)}</span>`;
+  const chips=x=>{
+    const out=[];
+    if(quizAnswers.sabor&&quizAnswers.sabor!=='any')out.push(tag(x.matched.includes('sabor'),QUIZ_LABEL['sabor:'+quizAnswers.sabor]));
+    if(quizAnswers.alcohol&&quizAnswers.alcohol!=='any'&&quizAnswers.alcohol!=='cero')out.push(tag(x.matched.includes('alcohol'),QUIZ_LABEL['alcohol:'+quizAnswers.alcohol]));
+    if(quizAnswers.base&&quizAnswers.base!=='any')out.push(tag(x.matched.includes('base'),QUIZ_LABEL['base:'+quizAnswers.base]));
+    if(hasPantry)out.push(x.missing.length?`<span class="qp-tag miss">Te falta: ${sanitize(x.missing.slice(0,3).join(', '))}${x.missing.length>3?'…':''}</span>`:tag(true,'Lo tienes todo'));
+    return out.join('');
+  };
   document.getElementById('quizBody').innerHTML=`<div class="quiz">
     <div class="quiz-result-head"><div class="quiz-spark">✨</div>
-      <h3 class="quiz-q">${fromPantry?'Puedes preparar esta noche':'Te proponemos'}</h3>
-      <p class="quiz-sub">${fromPantry?'Con los ingredientes de tu despensa':'Marca tu despensa en Configuración para afinar la sugerencia'}</p></div>
-    <div class="quiz-picks">
-      ${picks.map(c=>`<button type="button" class="quiz-pick" onclick="closeQuiz();openModal(${Number(c.id)})">
+      <h3 class="quiz-q">${title}</h3>
+      <p class="quiz-sub">${sanitize(sub)}</p></div>
+    ${picks.length?`<div class="quiz-picks">
+      ${picks.map(x=>{const c=x.c;return `<button type="button" class="quiz-pick" onclick="closeQuiz();openModal(${Number(c.id)})">
         ${artHtml(c,artStyle,'thumb')}
-        <span class="quiz-pick-txt"><span class="card-name">${sanitize(c.name)}</span><span class="card-cat">${sanitize(c.cat)}</span><span class="card-taste">${sanitize(c.taste||'')}</span></span>
+        <span class="quiz-pick-txt"><span class="card-name">${sanitize(c.name)}</span><span class="card-taste">${sanitize(c.taste||'')}</span><span class="qp-tags">${chips(x)}</span></span>
         <span class="quiz-chev">›</span>
-      </button>`).join('')}
+      </button>`;}).join('')}
+    </div>`:'<p class="quiz-sub">No hemos encontrado nada. Prueba con otras respuestas.</p>'}
+    ${notes.map(n=>`<p class="quiz-note">${sanitize(n)}</p>`).join('')}
+    <div class="quiz-actions">
+      <button type="button" onclick="quizAgain()" class="btn btn-primary">Otra ronda</button>
+      <button type="button" onclick="quizRestart()" class="btn">Empezar de nuevo</button>
     </div>
-    <button type="button" onclick="quizStep=0;quizAnswers={};renderQuiz()" class="btn btn-full">Repetir</button>
   </div>`;
 }
 
