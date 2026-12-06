@@ -70,6 +70,10 @@ const QUIZ=[
 
 const uPath=s=>`jimbo_data/${currentUser}/${s}`;
 const isIBA=c=>IBA_SEED.some(x=>x.id===c.id);
+// Solo el administrador edita las fichas IBA (compartidas por todos). La regla
+// de la base de datos (firebase/*.rules*.json) es la que de verdad lo impide.
+const ADMIN_USER='jimbowymbo';
+const canEdit=c=>!isIBA(c)||currentUser===ADMIN_USER;
 const getImg=c=>c.img||'';
 const canMake=c=>myIngredients.size&&c.ingredients.every(i=>myIngredients.has(i.n));
 const allIngs=()=>{const s=new Set();cocktails.forEach(c=>c.ingredients.forEach(i=>s.add(i.n)));return[...s].sort();};
@@ -197,6 +201,7 @@ window.openModal=function(id){
   document.getElementById('editIngList').innerHTML='';
   (c.ingredients||[]).forEach(i=>addEditIngRow(i.n,i.a));
   document.getElementById('editCustomOnly').style.display=!isIBA(c)?'block':'none';
+  document.getElementById('tabEditBtn').style.display=canEdit(c)?'':'none';
   historiaLoaded[id]=false;
   loadHistoria();
   loadMySection();
@@ -244,7 +249,7 @@ function loadHistoria(){
   // Antes se llamaba a la API de Anthropic desde el navegador sin clave: en
   // GitHub Pages siempre fallaba. Se muestra la historia guardada.
   const c=cocktails.find(x=>x.id===currentId);if(!c)return;
-  document.getElementById('historiaText').textContent=c.historia||'Aún no hay historia para este cóctel. Puedes escribirla en «Editar».';
+  document.getElementById('historiaText').textContent=c.historia||(canEdit(c)?'Aún no hay historia para este cóctel. Puedes escribirla en «Editar».':'Aún no hay historia para este cóctel.');
   historiaLoaded[currentId]=true;
 }
 window.closeModal=e=>{if(e.target===document.getElementById('overlay'))closeModalDirect();};

@@ -23,7 +23,7 @@
     "jimbo_cocktails": {
       ".read": "auth != null",
       "$id": {
-        ".write": "auth != null",
+        ".write": "auth != null && root.child('jimbo_usernames').child('jimbowymbo').val() === auth.uid",
         ".validate": "!newData.exists() || (!newData.child('img').exists() || (newData.child('img').isString() && newData.child('img').val().length < 3000000 && (newData.child('img').val() === '' || newData.child('img').val().beginsWith('https://') || newData.child('img').val().beginsWith('http://') || newData.child('img').val().beginsWith('data:image/'))))"
       }
     },
