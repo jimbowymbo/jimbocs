@@ -575,3 +575,144 @@ input[type=range] { width: 100%; accent-color: var(--accent); }
 .showcase button[aria-pressed="true"] { background: var(--chip-on-bg); color: var(--chip-on-ink); }
 .showcase i { width: 14px; height: 14px; border-radius: 50%; border: 1px solid rgba(128,128,128,.4); }
 body:has(.showcase) .grid { padding-bottom: 130px; }
+
+/* ==========================================================================
+   Interior con el estilo de la portada: barra art déco, carta de cócteles
+   ========================================================================== */
+:root { --rays: repeating-conic-gradient(from -90deg at 50% 110%, color-mix(in srgb, var(--accent) 9%, transparent) 0deg 2.2deg, transparent 2.2deg 7.5deg); }
+
+/* Fondo fijo: rayos, lámpara, grano */
+.app-bg { position: fixed; inset: 0; z-index: -1; pointer-events: none; overflow: hidden; }
+.app-rays { position: absolute; inset: -10% -20% 0; background: var(--rays);
+  mask-image: radial-gradient(70% 60% at 50% 0%, #000, transparent 75%); -webkit-mask-image: radial-gradient(70% 60% at 50% 0%, #000, transparent 75%); opacity: .8; }
+.app-bg .us-lamp { background: radial-gradient(50% 40% at 50% 0%, color-mix(in srgb, var(--accent) 16%, transparent), transparent 70%); }
+#app { position: relative; isolation: isolate; }
+
+/* Ornamentos comunes */
+.kicker { display: inline-flex; align-items: center; gap: 10px; font-size: 10.5px; letter-spacing: .3em; text-transform: uppercase; color: var(--ink-3); font-weight: 500; }
+.kicker::before, .kicker::after { content: ''; width: 22px; height: 1px; background: var(--accent); opacity: .75; }
+
+/* Cabecera */
+header { border-bottom: 0; }
+header::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px;
+  background: linear-gradient(90deg, transparent, color-mix(in srgb, var(--accent) 70%, transparent) 20%, var(--accent) 50%, color-mix(in srgb, var(--accent) 70%, transparent) 80%, transparent); box-shadow: var(--glow); }
+.logo-jimbo { letter-spacing: var(--brand-track); }
+.icon-btn-accent .icon-btn-label { font-size: 11px; letter-spacing: .16em; text-transform: uppercase; }
+
+/* Cabecera de la carta */
+.carta-head { max-width: 1600px; margin: 0 auto; padding: clamp(1.6rem, 4vw, 2.8rem) clamp(.9rem, 3vw, 2rem) .4rem;
+  display: grid; grid-template-columns: minmax(0, 1fr) auto minmax(0, 1fr); align-items: center; gap: 1rem; }
+.carta-title { grid-column: 2; text-align: center; display: flex; flex-direction: column; align-items: center; }
+.carta-title h2 { font-family: var(--font-display); font-weight: var(--display-weight); font-size: clamp(2.4rem, 5vw, 3.6rem); line-height: 1; color: var(--ink);
+  letter-spacing: var(--display-track); margin-top: .45rem; font-style: italic; }
+.carta-sub { margin-top: .5rem; font-size: 13px; color: var(--ink-2); display: flex; align-items: center; gap: 10px; }
+.carta-sub::before, .carta-sub::after { content: '◆'; font-size: 7px; color: var(--accent); }
+.house-pick { grid-column: 3; justify-self: end; display: flex; align-items: stretch; max-width: 340px; position: relative;
+  background: color-mix(in srgb, var(--surface) 75%, transparent); border: 1px solid color-mix(in srgb, var(--accent) 45%, var(--line)); border-radius: var(--radius);
+  box-shadow: var(--shadow-sm); backdrop-filter: blur(10px); animation: fadeUp .6s ease both; }
+.house-pick::before { content: ''; position: absolute; inset: 4px; border: 1px solid color-mix(in srgb, var(--accent) 20%, transparent); border-radius: max(0px, calc(var(--radius) - 3px)); pointer-events: none; }
+.house-pick[hidden] { display: none; }
+.hp-main { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; padding: 10px 6px 10px 10px; background: none; border: 0; text-align: left; color: inherit; }
+.hp-main .art--thumb { width: 64px; height: 64px; border-radius: max(2px, calc(var(--radius) - 6px)); }
+.hp-txt { display: flex; flex-direction: column; min-width: 0; gap: 2px; }
+.hp-txt .kicker { font-size: 9.5px; letter-spacing: .22em; }
+.hp-txt .kicker::before { display: none; }
+.hp-name { font-family: var(--font-display); font-style: italic; font-weight: var(--display-weight); font-size: 1.3rem; color: var(--ink); line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.hp-why { font-size: 12px; color: var(--ink-3); }
+.hp-main:hover .hp-name { color: var(--accent-strong); }
+.hp-next { width: 44px; flex-shrink: 0; background: none; border: 0; border-left: 1px solid var(--line); color: var(--ink-3); display: flex; align-items: center; justify-content: center; position: relative; z-index: 1; }
+.hp-next:hover { color: var(--accent); }
+.hp-next .ico { width: 18px; height: 18px; transition: transform .4s; }
+.hp-next:hover .ico { transform: rotate(-120deg); }
+
+/* Secciones de la carta */
+.cat-tabs { max-width: 1600px; margin: 1rem auto 0; padding: 0 clamp(.9rem, 3vw, 2rem); display: flex; justify-content: center; align-items: center; gap: 4px;
+  overflow-x: auto; scrollbar-width: none; }
+.cat-tabs::-webkit-scrollbar { display: none; }
+.cat-tab { flex-shrink: 0; position: relative; background: none; border: 0; padding: 10px 14px; font-size: 12px; letter-spacing: .2em; text-transform: uppercase;
+  color: var(--ink-3); font-weight: 500; transition: color .2s; white-space: nowrap; }
+.cat-tab + .cat-tab::before { content: '◆'; position: absolute; left: -5px; top: 50%; translate: 0 -50%; font-size: 6px; color: var(--accent); opacity: .7; letter-spacing: 0; }
+.cat-tab::after { content: ''; position: absolute; left: 14px; right: 14px; bottom: 2px; height: 1px; background: var(--accent); transform: scaleX(0); transition: transform .3s; box-shadow: var(--glow); }
+.cat-tab:hover { color: var(--ink); }
+.cat-tab.active { color: var(--ink); }
+.cat-tab.active::after { transform: scaleX(1); }
+.controls { padding-top: .6rem; }
+.filter-label { letter-spacing: .24em; }
+.chip { font-size: 12.5px; padding: 5px 13px; background: transparent; }
+.count-badge { font-family: var(--font-display); font-style: italic; }
+
+/* Tarjetas: fichas de carta */
+.card { background: color-mix(in srgb, var(--surface) 86%, transparent); border-color: color-mix(in srgb, var(--accent) 18%, var(--line)); }
+.card::after { content: ''; position: absolute; inset: 5px; border: 1px solid color-mix(in srgb, var(--accent) 40%, transparent); border-radius: max(0px, calc(var(--radius) - 4px));
+  opacity: 0; transition: opacity .3s; pointer-events: none; }
+.card:hover::after, .card:focus-visible::after { opacity: 1; }
+.card-media .art { background: var(--rays), var(--art-bg); }
+.card-body { padding: 12px 12px 16px; text-align: center; display: flex; flex-direction: column; align-items: center; }
+.card-cat { margin-top: 0; font-size: 9.5px; letter-spacing: .22em; order: 0; }
+.card-name { margin-top: 4px; font-size: 1.22rem; }
+.card-rule { display: block; width: 46px; height: 7px; margin: 8px auto 2px; position: relative; }
+.card-rule::before { content: ''; position: absolute; left: 0; right: 0; top: 3px; height: 1px; background: linear-gradient(90deg, transparent, var(--accent), transparent); }
+.card-rule::after { content: ''; position: absolute; left: 50%; top: 0; width: 5px; height: 5px; margin-left: -3px; background: var(--accent); transform: rotate(45deg); }
+.card-taste { font-family: var(--font-display); font-style: italic; font-size: 14px; color: var(--ink-2); margin-top: 4px; }
+
+/* Ficha del cóctel */
+.modal, .config-modal, .pin-modal { position: relative; border-color: color-mix(in srgb, var(--accent) 40%, var(--line)); }
+.modal::after, .config-modal::after, .pin-modal::after { content: ''; position: absolute; inset: 6px; border: 1px solid color-mix(in srgb, var(--accent) 22%, transparent);
+  border-radius: max(0px, calc(var(--radius) - 5px)); pointer-events: none; z-index: 3; }
+.modal-stage .art { background: var(--rays), var(--art-bg); }
+.modal-stage .art::after { content: ''; position: absolute; left: 8%; right: 8%; bottom: 9%; height: 1px;
+  background: linear-gradient(90deg, transparent, var(--accent), transparent); opacity: .7; }
+.modal-stage .art-photo::after, .modal-stage .art-typo::after, .modal-stage .art-emoji::after { display: none; }
+.modal-close { z-index: 4; }
+.modal-body { text-align: center; padding-top: 1.4rem; }
+.modal-title { font-style: italic; }
+.modal-cat { display: inline-flex; align-items: center; gap: 10px; color: var(--ink-3); letter-spacing: .26em; font-size: 10.5px; margin-top: 10px; }
+.modal-cat::before, .modal-cat::after { content: '◆'; font-size: 7px; color: var(--accent); letter-spacing: 0; }
+.modal-taste { max-width: 46ch; margin-inline: auto; }
+.tabs, .cfg-tabs { background: none; border: 0; border-bottom: 1px solid var(--line); border-radius: 0; padding: 0; gap: 0; justify-content: center; }
+.tab, .cfg-tab { flex: 0 1 auto; border-radius: 0; padding: 10px 14px; font-size: 11.5px; letter-spacing: .18em; text-transform: uppercase; position: relative; }
+.tab::after, .cfg-tab::after { content: ''; position: absolute; left: 12px; right: 12px; bottom: -1px; height: 2px; background: var(--accent); transform: scaleX(0); transition: transform .25s; }
+.tab.active, .cfg-tab.active, [data-theme="neon"] .tab.active, [data-theme="neon"] .cfg-tab.active { background: none; color: var(--ink); box-shadow: none; }
+.tab.active::after, .cfg-tab.active::after { transform: scaleX(1); box-shadow: var(--glow); }
+#tabRecipe, #tabHistoria, #tabMiFicha, #tabEditar { text-align: left; }
+.sec-title { justify-content: center; letter-spacing: .26em; font-size: 10.5px; }
+.sec-title::before { content: ''; flex: 0 0 34px; height: 1px; background: var(--accent); opacity: .6; }
+.sec-title::after { flex: 0 0 34px; background: var(--accent); opacity: .6; }
+.ingredients { max-width: 460px; margin: 0 auto; }
+.ingredients li { border-bottom: 0; padding: 7px 0; align-items: baseline; gap: 8px; }
+.ing-name { flex-shrink: 1; }
+.ing-leader { flex: 1; min-width: 20px; border-bottom: 1.5px dotted var(--line-2); transform: translateY(-4px); }
+.instructions, .historia-text { max-width: 54ch; margin-inline: auto; }
+#modalGlass { text-align: center; font-family: var(--font-display); font-style: italic; font-size: 1.1rem; }
+.personal, .edit-section { background: color-mix(in srgb, var(--surface-2) 70%, transparent); border-color: color-mix(in srgb, var(--accent) 20%, var(--line)); }
+.personal-title, .edit-title { text-align: center; letter-spacing: .24em; }
+.stars-input { justify-content: center; }
+
+/* Botones al estilo de la portada */
+.btn-primary, .nuf-btn { text-transform: uppercase; letter-spacing: .16em; font-size: 12.5px; font-weight: 600; border-radius: var(--radius-pill); }
+.btn { border-radius: var(--radius-pill); }
+
+/* Configuración, quiz y PIN */
+.config-header { justify-content: center; position: relative; border-bottom-color: color-mix(in srgb, var(--accent) 25%, var(--line)); }
+.config-header .modal-close { position: absolute; right: 14px; top: 50%; translate: 0 -50%; }
+.config-title, .quiz-q, .pin-title { font-style: italic; }
+.look-title, .manual-label { letter-spacing: .2em; }
+.quiz { text-align: center; }
+.quiz-opt { text-align: center; border-radius: var(--radius-pill); background: transparent; }
+.quiz-opt:hover { transform: none; background: color-mix(in srgb, var(--accent) 10%, transparent); }
+.quiz-pick { text-align: left; }
+.pin-key { border-radius: 50%; aspect-ratio: 1; background: transparent; }
+.pin-pad { max-width: 230px; gap: 14px; }
+
+@media (max-width: 900px) {
+  .carta-head { grid-template-columns: minmax(0, 1fr); justify-items: center; padding-top: 1.4rem; }
+  .carta-title, .house-pick { grid-column: 1; }
+  .house-pick { justify-self: stretch; max-width: 420px; width: 100%; margin: .4rem auto 0; }
+  .cat-tabs { justify-content: flex-start; mask-image: linear-gradient(90deg, #000 90%, transparent); }
+}
+@media (max-width: 560px) {
+  .carta-sub { display: none; }
+  .card-rule { display: none; }
+  .card-body { padding: 10px 8px 12px; }
+  .tab, .cfg-tab { padding: 10px 9px; letter-spacing: .1em; }
+}

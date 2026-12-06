@@ -122,6 +122,7 @@
 </div>
 
 <div id="app">
+<div class="app-bg" aria-hidden="true"><div class="app-rays"></div><div class="us-lamp"></div><div class="us-grain"></div></div>
 <header>
   <div class="header-top">
     <div class="logo-wrap">
@@ -139,20 +140,27 @@
     <button class="icon-btn" onclick="logout()" title="Cerrar sesión" aria-label="Cerrar sesión"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></button>
   </div>
 </header>
+<section class="carta-head">
+  <div class="carta-title">
+    <span class="kicker" id="cartaHello">Salud</span>
+    <h2>La Carta</h2>
+    <p class="carta-sub" id="cartaSub">Clásicos, contemporáneos y creaciones de la casa</p>
+  </div>
+  <div class="house-pick" id="housePick" hidden></div>
+</section>
+<nav class="cat-tabs" aria-label="Categorías">
+  <button type="button" class="cat-tab chip-cat active" onclick="setCat('all',this)">Todas</button>
+  <button type="button" class="cat-tab chip-cat" onclick="setCat('u',this)">Los Inolvidables</button>
+  <button type="button" class="cat-tab chip-cat" onclick="setCat('c',this)">Clásicos Contemporáneos</button>
+  <button type="button" class="cat-tab chip-cat" onclick="setCat('n',this)">Nueva Era</button>
+  <button type="button" class="cat-tab chip-cat" onclick="setCat('x',this)">Custom</button>
+</nav>
 <div class="controls">
   <div class="controls-row chip-scroll">
-    <span class="filter-label">Categoría</span>
-    <div class="chip chip-cat active" onclick="setCat('all',this)">Todas</div>
-    <div class="chip chip-cat" onclick="setCat('u',this)">Los Inolvidables</div>
-    <div class="chip chip-cat" onclick="setCat('c',this)">Clásicos Contemporáneos</div>
-    <div class="chip chip-cat" onclick="setCat('n',this)">Nueva Era</div>
-    <div class="chip chip-cat" onclick="setCat('x',this)">Custom</div>
-  </div>
-    <div class="controls-row chip-scroll">
     <span class="filter-label">Licores</span>
     <div id="chipContainer" class="chip-row"></div>
   </div>
-    <div class="controls-row toggles">
+  <div class="controls-row toggles">
     <div class="tried-filter"><input type="checkbox" id="triedOnly" onchange="render()"><label for="triedOnly">Solo probados</label></div>
     <div class="tried-filter"><input type="checkbox" id="canMake" onchange="render()"><label for="canMake">Solo los que puedo preparar</label></div>
     <span class="count-badge" id="countBadge"></span>
@@ -163,7 +171,7 @@
 
 <div class="overlay" id="overlay" onclick="closeModal(event)">
   <div class="modal">
-    <div class="modal-header"><div id="modalImgWrap"></div><button class="modal-close" onclick="closeModalDirect()" aria-label="Cerrar">✕</button></div>
+    <div class="modal-header"><div id="modalImgWrap" class="modal-stage"></div><button class="modal-close" onclick="closeModalDirect()" aria-label="Cerrar">✕</button></div>
     <div class="modal-body">
       <div class="modal-title" id="modalTitle"></div>
       <div class="modal-cat" id="modalCat"></div>
@@ -228,7 +236,7 @@
 
 <div class="overlay" id="quizOverlay" onclick="closeQuizModal(event)">
   <div class="config-modal config-modal-sm">
-    <div class="config-header"><div class="config-title">¿Qué me apetece hoy?</div><button class="modal-close" onclick="closeQuiz()">✕</button></div>
+    <div class="config-header"><div class="config-title">¿Qué te apetece hoy?</div><button class="modal-close" onclick="closeQuiz()">✕</button></div>
     <div class="config-body config-body-flush" id="quizBody"></div>
   </div>
 </div>
