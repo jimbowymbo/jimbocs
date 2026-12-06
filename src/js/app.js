@@ -11,7 +11,7 @@ import { IBA_SEED } from './data.js';
 import { artHtml, ART_STYLES } from './art.js';
 import { THEMES, normalizeTheme } from './themes.js';
 import { mountIntro } from './intro.js';
-import { canon, canMakeWith, missingWith, rank } from './match.js';
+import { canon, canMakeWith, missingWith, rank, displayName } from './match.js';
 import { makeVersions, observePhotos, setPhotoFetcher, rememberPhoto } from './photos.js';
 import { scaleAmount, shoppingList, amountText } from './ronda.js';
 import { newShareId, shareable, shareUrl, renderPublic } from './public.js';
@@ -121,7 +121,9 @@ const getImg=c=>c.img||'';
 const canMake=c=>canMakeWith(c,myIngredients);
 const haveIng=n=>{const k=canon(n);for(const m of myIngredients)if(canon(m)===k)return true;return false;};
 // Un solo nombre por ingrediente aunque en las recetas se escriba distinto.
-const allIngs=()=>{const m=new Map();cocktails.forEach(c=>c.ingredients.forEach(i=>{const k=canon(i.n);if(k&&!m.has(k))m.set(k,i.n);}));return[...m.values()].sort(_coll.compare);};
+const allIngs=()=>{const m=new Map();cocktails.forEach(c=>(c.ingredients||[]).forEach(i=>{const d=displayName(i.n),k=canon(d);if(k&&!m.has(k))m.set(k,d);}));return[...m.values()].sort(_coll.compare);};
+// Sugerencias al escribir un ingrediente: siempre los nombres unificados.
+function refreshIngDatalist(){let dl=document.getElementById('ingNames');if(!dl){dl=document.createElement('datalist');dl.id='ingNames';document.body.appendChild(dl);}dl.innerHTML=allIngs().map(n=>`<option value="${sanitize(n)}">`).join('');}
 
 const savePrefs=()=>{if(currentUser)fbSet(uPath('prefs'),{gridSize,theme,art:artStyle});};
 const THEME_KEY='jimbo_theme_v2';
@@ -167,13 +169,14 @@ async function loadUserData(){
   // El Scofflaw estaba duplicado (ids 50 y 68): se conserva el 50 y se
   // recuperan los datos que alguien hubiera guardado en el 68.
   if(overrides[68]&&!overrides[50])overrides[50]={...overrides[68],id:50};
-  const base = IBA_SEED.map(c => overrides[c.id] ? {...c,...overrides[c.id]} : c);
+  const normIngs=c=>Array.isArray(c.ingredients)?{...c,ingredients:c.ingredients.map(i=>({...i,n:displayName(i.n)}))}:c;
+  const base = IBA_SEED.map(c => overrides[c.id] ? normIngs({...c,...overrides[c.id]}) : c);
   const uc=await fbGet(uPath('custom_cocktails'));
   // Los cócteles propios antiguos se guardaban con un perfil de relleno
   // (dulce·fresco·medio) que nadie eligió: se trata como «sin perfil».
   const own=uc?Object.values(uc).map(c=>{
     const q=c.q;const filler=q&&!q.user&&JSON.stringify(q.sabor)==='["dulce","fresco"]'&&JSON.stringify(q.alcohol)==='["medio"]';
-    const fixed=filler?{...c,q:null}:c;
+    const fixed=normIngs(filler?{...c,q:null}:c);
     const withL=(fixed.liquors&&fixed.liquors.length)?fixed:{...fixed,liquors:liquorsFrom(fixed.ingredients||[])};
     return {...withL,_own:true};
   }):[];
@@ -182,7 +185,10 @@ async function loadUserData(){
   myData=rM?(typeof rM==='object'?rM:JSON.parse(rM)):{};
   ronda=(await fbGet(uPath('ronda')))||{};
   if(myData[68]&&!myData[50]){myData[50]=myData[68];delete myData[68];saveMyData();}
-  myIngredients=rI&&Array.isArray(rI)?new Set(rI):new Set();
+  // Despensa con los nombres unificados (y guardada así si venía con otros).
+  const rawPantry=rI&&Array.isArray(rI)?rI:[];
+  myIngredients=new Set(rawPantry.map(displayName));
+  if(rawPantry.length&&(myIngredients.size!==rawPantry.length||rawPantry.some(n=>!myIngredients.has(n))))fbSet(uPath('ings'),[...myIngredients]);
 }
 
 // IBA: guarda solo los campos modificados en Firebase (override compartido)
@@ -398,7 +404,7 @@ window.saveImg=async()=>{
   }catch{msg.textContent='No se ha podido guardar la foto (¿tienes permiso para editar esta ficha?).';msg.className='status-msg err';return;}
   openModal(currentId);render();
 };
-window.addEditIngRow=(n='',a='')=>{const row=document.createElement('div');row.className='ing-item-row';row.innerHTML=`<input type="text" placeholder="Ingrediente" value="${sanitize(n)}" style="flex:2"><input type="text" placeholder="Cantidad" value="${sanitize(a)}" style="flex:1"><button class="remove-ing" onclick="this.parentNode.remove()">×</button>`;document.getElementById('editIngList').appendChild(row);};
+window.addEditIngRow=(n='',a='')=>{const row=document.createElement('div');row.className='ing-item-row';row.innerHTML=`<input type="text" placeholder="Ingrediente" list="ingNames" autocomplete="off" value="${sanitize(n)}" style="flex:2"><input type="text" placeholder="Cantidad" value="${sanitize(a)}" style="flex:1"><button class="remove-ing" onclick="this.parentNode.remove()">×</button>`;document.getElementById('editIngList').appendChild(row);};
 window.saveCocktailData=async()=>{
   if(!currentId)return;const c=cocktails.find(x=>x.id===currentId);if(!c)return;
   c.name=document.getElementById('editName').value.trim()||c.name;
@@ -409,14 +415,14 @@ window.saveCocktailData=async()=>{
   c.historia=document.getElementById('editHistoria').value.trim();
   c.instructions=document.getElementById('editInstructions').value.trim();
   const rows=[...document.getElementById('editIngList').querySelectorAll('.ing-item-row')];
-  c.ingredients=rows.map(r=>{const ins=r.querySelectorAll('input');return{n:ins[0].value.trim(),a:ins[1].value.trim()};}).filter(i=>i.n);
+  c.ingredients=rows.map(r=>{const ins=r.querySelectorAll('input');return{n:displayName(ins[0].value),a:ins[1].value.trim()};}).filter(i=>i.n);
   const prof=readProfile(document.getElementById('editProfile'));
   c.q={...(c.q||{}),sabor:prof.sabor,alcohol:prof.alcohol,user:true};
   if(!isIBA(c))c.liquors=liquorsFrom(c.ingredients);
   await saveCocktailToDb(c);
   document.getElementById('editDataMsg').textContent='✓ Guardado.';document.getElementById('editDataMsg').className='status-msg ok';
   setTimeout(()=>document.getElementById('editDataMsg').textContent='',2500);
-  openModal(currentId);render();
+  openModal(currentId);render();refreshIngDatalist();
 };
 window.deleteCocktail=async()=>{if(!confirm('¿Eliminar este cocktail?'))return;const c=cocktails.find(x=>x.id===currentId);await deleteCocktailFromDb(c);cocktails=cocktails.filter(x=>x.id!==currentId);closeModalDirect();render();};
 window.switchTab=(tab,el)=>{
@@ -463,14 +469,14 @@ window.logout=(auto=false)=>{
 };
 window.closeConfig=()=>{document.getElementById('configOverlay').classList.remove('open');document.body.style.overflow='';};
 window.closeConfigModal=e=>{if(e.target===document.getElementById('configOverlay'))closeConfig();};
-window.addIngRow=(n='',a='')=>{const row=document.createElement('div');row.className='ing-item-row';row.innerHTML=`<input type="text" placeholder="Ingrediente" value="${sanitize(n)}" style="flex:2"><input type="text" placeholder="Cantidad" value="${sanitize(a)}" style="flex:1"><button class="remove-ing" onclick="this.parentNode.remove()">×</button>`;document.getElementById('mIngList').appendChild(row);};
+window.addIngRow=(n='',a='')=>{const row=document.createElement('div');row.className='ing-item-row';row.innerHTML=`<input type="text" placeholder="Ingrediente" list="ingNames" autocomplete="off" value="${sanitize(n)}" style="flex:2"><input type="text" placeholder="Cantidad" value="${sanitize(a)}" style="flex:1"><button class="remove-ing" onclick="this.parentNode.remove()">×</button>`;document.getElementById('mIngList').appendChild(row);};
 window.saveManual=async()=>{
   const name=document.getElementById('mName').value.trim();
   if(!name){document.getElementById('manualMsg').textContent='El nombre es obligatorio.';document.getElementById('manualMsg').className='status-msg err';return;}
   const rows=[...document.getElementById('mIngList').querySelectorAll('.ing-item-row')];
-  const ings=rows.map(r=>{const ins=r.querySelectorAll('input');return{n:ins[0].value.trim(),a:ins[1].value.trim()};}).filter(i=>i.n);
+  const ings=rows.map(r=>{const ins=r.querySelectorAll('input');return{n:displayName(ins[0].value),a:ins[1].value.trim()};}).filter(i=>i.n);
   const c={id:Date.now(),name,cat:document.getElementById('mCat').value,emoji:document.getElementById('mEmoji').value||'🍸',taste:document.getElementById('mTaste').value,historia:document.getElementById('mHistoria').value,glass:document.getElementById('mGlass').value,instructions:document.getElementById('mInstructions').value,ingredients:ings,img:document.getElementById('mImg').value.trim(),liquors:liquorsFrom(ings),q:buildQ(ings,readProfile(document.getElementById('mProfile')))};
-  await saveCocktailToDb(c);cocktails.push(c);render();
+  await saveCocktailToDb(c);cocktails.push(c);render();refreshIngDatalist();
   ['mName','mEmoji','mTaste','mHistoria','mGlass','mInstructions','mImg'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('mIngList').innerHTML='';
   document.getElementById('mProfile').innerHTML=profileHtml(null);
@@ -660,7 +666,7 @@ async function loginAs(username){
   setTimeout(()=>{
     document.getElementById('splashLoading').classList.add('hidden');
     document.getElementById('app').style.display='block';
-    buildChips();render();addIngRow();updateRondaCount();
+    buildChips();render();addIngRow();updateRondaCount();refreshIngDatalist();
     migrateLegacyPhotos();
     document.getElementById('mProfile').innerHTML=profileHtml(null);
     applyGridSize(gridSize);
