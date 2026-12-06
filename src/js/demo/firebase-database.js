@@ -1,16 +1,13 @@
 // Sustituto de 'firebase/database' en modo demo: guarda todo en localStorage,
-// sin red. Incluye un usuario "demo" con PIN 1234.
-const KEY = 'jimbo_demo_db';
+// sin red. Las cuentas están en demo/firebase-auth.js.
+const KEY = 'jimbo_demo_db_v2';
 const load = () => { try { return JSON.parse(localStorage.getItem(KEY)) || null; } catch { return null; } };
 let tree = load();
-if (!tree) {
-  // SHA-256("1234")
-  const pinHash = [3,172,103,66,22,243,225,92,118,30,225,165,226,85,240,103,149,54,35,200,179,136,180,69,158,19,249,120,215,200,70,244];
-  tree = { jimbo_users: { demo: { pinHash, createdAt: Date.now() } } };
-}
+if (!tree) tree = { jimbo_usernames: { demo: 'demo-uid' }, jimbo_accounts: { 'demo-uid': 'demo' } };
 const save = () => { try { localStorage.setItem(KEY, JSON.stringify(tree)); } catch {} };
 const parts = p => String(p).split('/').filter(Boolean);
 export const getDatabase = () => ({});
+export const connectDatabaseEmulator = () => {};
 export const ref = (_db, path = '') => ({ path });
 export const child = (r, path) => ({ path: [r.path, path].filter(Boolean).join('/') });
 export async function get(r) {

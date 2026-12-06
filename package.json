@@ -8,7 +8,9 @@
     "dev": "vite",
     "preview": "vite preview",
     "demo": "vite --mode demo",
-    "build:demo": "vite build --mode demo"
+    "build:demo": "vite build --mode demo",
+    "dev:emu": "vite --mode emu",
+    "emulators": "npx -y firebase-tools@latest emulators:start --project jimbococktails"
   },
   "dependencies": {
     "firebase": "^13.4.0"

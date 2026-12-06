@@ -3,33 +3,27 @@
 // de Firebase y de los datos de cócteles se resuelven aquí mismo.
 
 import '../css/styles.css';
-import { initializeApp } from 'firebase/app';
-import { getDatabase, ref, set, get, child } from 'firebase/database';
+import { ref, set, get, child } from 'firebase/database';
+import { setPersistence, browserLocalPersistence, browserSessionPersistence } from 'firebase/auth';
+import { db, auth } from './firebase.js';
+import * as Auth from './auth.js';
 import { IBA_SEED } from './data.js';
 import { artHtml, ART_STYLES } from './art.js';
 import { THEMES, normalizeTheme } from './themes.js';
 
-const FB={apiKey:"AIzaSyCequ_IRHIuPfsceCEnKqgM29Nq9QEA6EY",authDomain:"jimbococktails.firebaseapp.com",databaseURL:"https://jimbococktails-default-rtdb.europe-west1.firebasedatabase.app",projectId:"jimbococktails",storageBucket:"jimbococktails.firebasestorage.app",messagingSenderId:"81027495505",appId:"1:81027495505:web:ad0b49a3badea79909aa70"};
-const db=getDatabase(initializeApp(FB));
 const dbRef=ref(db);
 const fbGet=async p=>{try{const s=await get(child(dbRef,p));return s.exists()?s.val():null;}catch{return null;}};
 const fbSet=async(p,v)=>{try{await set(ref(db,p),v);}catch{}};
 const setProgress=(pct,msg)=>{document.getElementById('splashBar').style.width=pct+'%';document.getElementById('splashMsg').textContent=msg;};
-const sha256=async s=>{try{const buf=await crypto.subtle.digest('SHA-256',new TextEncoder().encode(s));return Array.from(new Uint8Array(buf));}catch{return[];}};
-const hashEq=async(s,h)=>{if(!h||!Array.isArray(h))return false;const a=await sha256(s);return a.length===h.length&&a.every((b,i)=>b===h[i]);};
-const arraysEq=(a,b)=>Array.isArray(a)&&Array.isArray(b)&&a.length===b.length&&a.every((v,i)=>v===b[i]);
 
 // --- "Recordar este dispositivo" -------------------------------------------
-// Guarda solo el nombre de usuario y el hash de su PIN (ya calculado, nunca el
-// PIN en claro) en localStorage, para poder auto-iniciar sesión en este mismo
-// dispositivo sin volver a pedir usuario y PIN. Al cargar la app se vuelve a
-// comprobar contra Firebase que ese hash sigue siendo el vigente, así que si
-// el usuario cambia su PIN desde otro dispositivo, este queda invalidado.
-const REMEMBER_KEY='jimbo_remember_v1';
-const saveRemember=(u,h)=>{try{localStorage.setItem(REMEMBER_KEY,JSON.stringify({u,h}));}catch{}};
-const clearRemember=()=>{try{localStorage.removeItem(REMEMBER_KEY);}catch{}};
-const loadRemember=()=>{try{const raw=localStorage.getItem(REMEMBER_KEY);return raw?JSON.parse(raw):null;}catch{return null;}};
-const isDeviceRemembered=()=>{const r=loadRemember();return !!(r&&currentUser&&r.u===currentUser);};
+// La sesión la guarda Firebase Auth (persistencia local o de pestaña). Aquí
+// solo se recuerda la preferencia y el último nombre, para rellenarlo.
+const REMEMBER_KEY='jimbo_remember_v2';
+const isDeviceRemembered=()=>{try{return localStorage.getItem(REMEMBER_KEY)!=='0';}catch{return true;}};
+const setRememberPref=on=>{try{localStorage.setItem(REMEMBER_KEY,on?'1':'0');localStorage.removeItem('jimbo_remember_v1');}catch{}};
+const saveLastUser=u=>{try{localStorage.setItem(Auth.lastUserKey,u);}catch{}};
+const loadLastUser=()=>{try{return localStorage.getItem(Auth.lastUserKey)||'';}catch{return '';}};
 const escHtml=s=>typeof s==='string'?s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'):'';
 // Escapa SIEMPRE (incluidas comillas): el texto acaba tanto en nodos como en
 // atributos (value="…", src="…"). DOMPurify con ALLOWED_TAGS:[] no escapaba las
@@ -39,7 +33,7 @@ const debounce=(fn,ms)=>{let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>f
 
 
 
-let cocktails=[],currentUser=null,currentUserPinHash=null,myData={},myIngredients=new Set();
+let cocktails=[],currentUser=null,myData={},myIngredients=new Set();
 let selectedLiquors=new Set(),selectedCat='all',currentId=null,currentRating=0,editImgBase64=null;
 let historiaLoaded={},quizAnswers={},quizStep=0;
 let _pinBuf='',_pinTarget=null,_pendingLoginUser=null,_pinFailCount=0,_pinLocked=false,_pinLockTimer=null,_pendingRemember=true;
@@ -50,7 +44,8 @@ let _sesTimer=null,_sesWarn=null,_sesInterval=null;
 window.resetSessionTimer=function(){
   clearTimeout(_sesTimer);clearTimeout(_sesWarn);clearInterval(_sesInterval);
   document.getElementById('sessionWarning').style.display='none';
-  if(!currentUser)return;
+  // En un dispositivo recordado (de confianza) no se cierra por inactividad.
+  if(!currentUser||isDeviceRemembered())return;
   _sesWarn=setTimeout(()=>{
     let s=Math.round((SESSION_MS-WARN_MS)/1000);
     const w=document.getElementById('sessionWarning'),cd=document.getElementById('sessionCountdown');
@@ -63,10 +58,7 @@ window.resetSessionTimer=function(){
 let _lastActivity=0;
 ['click','keydown','pointermove','touchstart','scroll'].forEach(ev=>document.addEventListener(ev,()=>{const n=Date.now();if(currentUser&&n-_lastActivity>5000){_lastActivity=n;resetSessionTimer();}},{passive:true}));
 
-const RATE={max:5,winMs:15*60*1000};
-async function checkRate(u){const d=await fbGet(`jimbo_login_attempts/${u}`),now=Date.now();if(!d)return{ok:true};if(d.lockedUntil>now){const m=Math.ceil((d.lockedUntil-now)/60000);return{ok:false,msg:`Demasiados intentos. Espera ${m} min.`};}if(now-d.firstAttempt>RATE.winMs){await fbSet(`jimbo_login_attempts/${u}`,null);return{ok:true};}if(d.count>=RATE.max){await fbSet(`jimbo_login_attempts/${u}`,{...d,lockedUntil:now+RATE.winMs});return{ok:false,msg:'Demasiados intentos. Espera 15 minutos.'};}return{ok:true};}
-async function recordFail(u){const d=await fbGet(`jimbo_login_attempts/${u}`),now=Date.now();if(!d||now-(d.firstAttempt||now)>RATE.winMs){await fbSet(`jimbo_login_attempts/${u}`,{count:1,firstAttempt:now,lockedUntil:0});return;}const nc=(d.count||0)+1;await fbSet(`jimbo_login_attempts/${u}`,{...d,count:nc,lockedUntil:nc>=RATE.max?now+RATE.winMs:0});}
-const clearFails=u=>fbSet(`jimbo_login_attempts/${u}`,null);
+// El límite de intentos lo aplica Firebase Auth en el servidor.
 
 const CAT_FILTER={u:'Los Inolvidables',c:'Clásicos Contemporáneos',n:'Nueva Era',x:'custom'};
 const LIQUORS=['Gin','Vodka','Rum','Tequila','Whisky','Bourbon','Cognac','Triple Sec','Campari','Vermouth','Champagne','Amaretto','Kahlúa','Mezcal','Absenta','Brandy','Cointreau','Pisco','Cachaça'];
@@ -261,16 +253,19 @@ window.switchCfgTab=(p,el)=>{document.querySelectorAll('.cfg-tab').forEach(t=>t.
 window.openConfig=()=>{document.getElementById('configOverlay').classList.add('open');document.body.style.overflow='hidden';const dr=document.getElementById('deviceRemember');if(dr)dr.checked=isDeviceRemembered();};
 window.toggleRememberDevice=checked=>{
   const msg=document.getElementById('deviceMsg');
-  if(checked){saveRemember(currentUser,currentUserPinHash);msg.textContent='✓ Este dispositivo recordará tu usuario.';msg.className='status-msg ok';}
-  else{clearRemember();msg.textContent='Dispositivo olvidado: se pedirá usuario y PIN de nuevo.';msg.className='status-msg';}
+  setRememberPref(checked);
+  setPersistence(auth,checked?browserLocalPersistence:browserSessionPersistence).catch(()=>{});
+  resetSessionTimer();
+  if(checked){msg.textContent='✓ Este dispositivo recordará tu sesión.';msg.className='status-msg ok';}
+  else{msg.textContent='Al cerrar el navegador se pedirá usuario y PIN de nuevo.';msg.className='status-msg';}
   setTimeout(()=>{msg.textContent='';},3000);
 };
 window.logout=(auto=false)=>{
   if(!auto&&!confirm('¿Cerrar sesión?'))return;
-  if(!auto)clearRemember(); // cierre de sesión manual = olvidar este dispositivo
+  Auth.logout();
   clearTimeout(_sesTimer);clearTimeout(_sesWarn);clearInterval(_sesInterval);
   document.getElementById('sessionWarning').style.display='none';
-  currentUser=null;currentUserPinHash=null;myData={};myIngredients=new Set();
+  currentUser=null;myData={};myIngredients=new Set();
   cocktails=[];selectedLiquors=new Set();selectedCat='all';gridSize=1;artStyle='ilustracion';
   document.getElementById('grid').style.gridTemplateColumns='';
   document.getElementById('app').style.display='none';
@@ -302,8 +297,8 @@ window.changePin=async()=>{
   if(!old||!n1||!n2){msg.textContent='Rellena todos los campos.';msg.className='status-msg err';return;}
   if(!/^\d{4}$/.test(n1)){msg.textContent='El PIN debe tener 4 dígitos.';msg.className='status-msg err';return;}
   if(n1!==n2){msg.textContent='Los PINes no coinciden.';msg.className='status-msg err';return;}
-  if(!(await hashEq(old,currentUserPinHash))){msg.textContent='El PIN actual es incorrecto.';msg.className='status-msg err';return;}
-  const h=await sha256(n1);await fbSet(`jimbo_users/${currentUser}/pinHash`,h);currentUserPinHash=h;
+  msg.textContent='Guardando…';
+  try{await Auth.changePin(currentUser,old,n1);}catch(e){msg.textContent=e.message;msg.className='status-msg err';return;}
   ['cpOld','cpNew','cpNew2'].forEach(id=>document.getElementById(id).value='');
   msg.textContent='✓ PIN actualizado.';msg.className='status-msg ok';setTimeout(()=>msg.textContent='',3000);
 };
@@ -384,27 +379,25 @@ window.pinKey=async k=>{
   _pinBuf+=k;updateDots(false);
   if(_pinBuf.length===4){
     const entered=_pinBuf;
+    const errEl=document.getElementById('pinError');
+    const fail=(text,lock)=>{_pinFailCount++;updateDots(true);errEl.textContent=text;
+      if(lock||_pinFailCount%3===0)setTimeout(()=>startPinLockout(),600);
+      else setTimeout(()=>{_pinBuf='';updateDots(false);if(!_pinLocked)errEl.textContent='';},1200);};
+    errEl.textContent='Comprobando…';
     if(_pinTarget==='login'){
-      const rl=await checkRate(_pendingLoginUser);
-      if(!rl.ok){updateDots(true);document.getElementById('pinError').textContent=rl.msg;setTimeout(()=>{_pinBuf='';updateDots(false);},900);return;}
-      const ud=await fbGet(`jimbo_users/${_pendingLoginUser}`);
-      const ok=ud&&await hashEq(entered,ud.pinHash);
-      if(ok){
-        await clearFails(_pendingLoginUser);_pinFailCount=0;_pinLocked=false;
+      try{
+        const name=await Auth.login(_pendingLoginUser,entered,_pendingRemember);
+        _pinFailCount=0;_pinLocked=false;errEl.textContent='';
+        setRememberPref(_pendingRemember);saveLastUser(name);
         document.getElementById('pinOverlay').classList.remove('open');
-        if(_pendingRemember)saveRemember(_pendingLoginUser,ud.pinHash);else clearRemember();
-        await loginAs(_pendingLoginUser,ud.pinHash);
-      } else {
-        await recordFail(_pendingLoginUser);_pinFailCount++;updateDots(true);
-        const rechk=await checkRate(_pendingLoginUser);
-        if(!rechk.ok){setTimeout(()=>startPinLockout(),600);}
-        else{document.getElementById('pinError').textContent='Credenciales incorrectas.';setTimeout(()=>{_pinBuf='';updateDots(false);if(!_pinLocked)document.getElementById('pinError').textContent='';},1200);}
-      }
+        await loginAs(name);
+      }catch(e){fail(e.message||'Credenciales incorrectas.',e.code==='rate');}
       return;
     }
-    const ok=await hashEq(entered,currentUserPinHash);
-    if(ok){document.getElementById('pinOverlay').classList.remove('open');document.body.style.overflow='';if(_pinTarget==='config')openConfig();_pinBuf='';}
-    else{_pinFailCount++;updateDots(true);document.getElementById('pinError').textContent='Código incorrecto.';setTimeout(()=>{_pinBuf='';updateDots(false);document.getElementById('pinError').textContent='';},900);}
+    let ok=false;
+    try{ok=await Auth.verifyPin(currentUser,entered);}catch(e){fail(e.message,e.code==='rate');return;}
+    if(ok){errEl.textContent='';document.getElementById('pinOverlay').classList.remove('open');document.body.style.overflow='';if(_pinTarget==='config')openConfig();_pinBuf='';}
+    else fail('Código incorrecto.');
   }
 };
 window.pinDel=()=>{_pinBuf=_pinBuf.slice(0,-1);updateDots(false);document.getElementById('pinError').textContent='';};
@@ -426,22 +419,14 @@ document.addEventListener('keydown',e=>{
   else if(e.key==='Escape')pinCancel();
 });
 
-function loadUserScreen(){document.getElementById('userListBox').style.display='block';document.getElementById('newUserForm').style.display='none';document.getElementById('loginName').value='';}
-window.loginUser=async()=>{
-  const name=document.getElementById('loginName').value.trim().toLowerCase().replace(/[^a-z0-9]/g,'');
+function loadUserScreen(){document.getElementById('userListBox').style.display='block';document.getElementById('newUserForm').style.display='none';document.getElementById('loginName').value=loadLastUser();}
+window.loginUser=()=>{
+  const name=Auth.normName(document.getElementById('loginName').value);
   const err=document.getElementById('loginErr');
   if(!name){err.textContent='Introduce un nombre de usuario.';return;}
-  const rl=await checkRate(name);
-  if(!rl.ok){err.textContent=rl.msg;return;}
-  err.textContent='Verificando…';
-  try{
-    const ud=await fbGet(`jimbo_users/${name}`);
-    if(!ud){await recordFail(name);err.textContent='Credenciales incorrectas.';return;}
-    err.textContent='';
-    _pendingRemember=document.getElementById('rememberMe')?.checked??true;
-    openLoginPin(name);
-  }
-  catch{err.textContent='Error de conexión.';}
+  err.textContent='';
+  _pendingRemember=document.getElementById('rememberMe')?.checked??true;
+  openLoginPin(name);
 };
 window.showNewUserForm=()=>{document.getElementById('userListBox').style.display='none';document.getElementById('newUserForm').style.display='block';['nufName','nufPin','nufPin2'].forEach(id=>document.getElementById(id).value='');document.getElementById('nufErr').textContent='';};
 window.showUserList=()=>{document.getElementById('userListBox').style.display='block';document.getElementById('newUserForm').style.display='none';document.getElementById('loginName').value='';document.getElementById('loginErr').textContent='';};
@@ -452,14 +437,13 @@ window.createUser=async()=>{
   if(!name||name.length<2){err.textContent='Mínimo 2 caracteres.';return;}
   if(!/^\d{4}$/.test(pin)){err.textContent='El PIN debe tener exactamente 4 dígitos.';return;}
   if(pin!==pin2){err.textContent='Los PINes no coinciden.';return;}
-  if(await fbGet(`jimbo_users/${name}`)){err.textContent='Ese nombre ya está en uso.';return;}
-  const h=await sha256(pin);
-  await fbSet(`jimbo_users/${name}`,{pinHash:h,createdAt:Date.now()});
-  if(document.getElementById('nufRemember')?.checked??true)saveRemember(name,h);else clearRemember();
-  await loginAs(name,h);
+  err.textContent='Creando tu perfil…';
+  const remember=document.getElementById('nufRemember')?.checked??true;
+  try{const n=await Auth.register(name,pin,remember);setRememberPref(remember);saveLastUser(n);err.textContent='';await loginAs(n);}
+  catch(e){err.textContent=e.message;}
 };
-async function loginAs(username,pinHashArr){
-  currentUser=username;currentUserPinHash=pinHashArr;
+async function loginAs(username){
+  currentUser=username;
   setProgress(75,'Cargando tu colección…');
   document.getElementById('splashLoading').classList.remove('hidden');
   document.getElementById('userScreen').classList.add('hidden');
@@ -482,38 +466,22 @@ async function init(){
   setProgress(50,'Preparando…');
   await new Promise(r=>setTimeout(r,150));
 
-  // Si este dispositivo tiene un usuario recordado, comprobamos contra
-  // Firebase que su PIN no ha cambiado y, si coincide, entramos directamente
-  // sin pedir usuario ni PIN. Si algo falla o no coincide, seguimos con el
-  // flujo normal de acceso.
   // Modo demo (npm run demo / muestrario): entra directamente como "demo".
   if(import.meta.env.MODE==='demo'){
-    const ud=await fbGet('jimbo_users/demo');
-    await loginAs('demo',ud.pinHash);
+    await loginAs(await Auth.login('demo','1234',false));
     import('./demo/showcase.js').then(m=>m.mountShowcase());
     return;
   }
-  const rem=loadRemember();
-  if(rem&&rem.u&&rem.h){
-    try{
-      setProgress(70,'Recordando tu perfil…');
-      const ud=await fbGet(`jimbo_users/${rem.u}`);
-      if(ud&&arraysEq(ud.pinHash,rem.h)){
-        await loginAs(rem.u,ud.pinHash);
-        return;
-      }
-      clearRemember();
-    }catch{
-      // Sin conexión o error: no forzamos logout, simplemente dejamos que
-      // el usuario entre a mano y prerellenamos su nombre para agilizarlo.
-    }
-  }
+  // Sesión guardada por Firebase Auth en este navegador.
+  setProgress(70,'Recordando tu perfil…');
+  const restored=await Auth.restoreSession();
+  if(restored){await loginAs(restored);return;}
 
   setProgress(100,'Listo.');
   await new Promise(r=>setTimeout(r,150));
   document.getElementById('splashLoading').classList.add('hidden');
   document.getElementById('userScreen').classList.remove('hidden');
   loadUserScreen();
-  if(rem&&rem.u){const ln=document.getElementById('loginName');if(ln&&!ln.value)ln.value=rem.u;}
+  const last=loadLastUser();if(last){const ln=document.getElementById('loginName');if(ln&&!ln.value)ln.value=last;}
 }
 init();

@@ -15,14 +15,14 @@
 
 ## Pendiente (no tocado: cambia datos o reglas en Firebase)
 
-1. **Autenticación débil (prioridad alta).** El PIN de 4 dígitos se guarda como
+1. ✅ *Resuelto en la rama `seguridad-auth` (Firebase Auth + reglas).* **Autenticación débil.** El PIN de 4 dígitos se guarda como
    SHA-256 sin sal en `jimbo_users`, legible desde el cliente: se revierte probando
    10.000 valores. El límite de intentos se guarda en la propia base de datos y lo
    escribe el navegador, así que se puede borrar. "Recordar dispositivo" guarda ese
    hash, que funciona como contraseña. → Migrar a **Firebase Authentication** (correo
    o enlace mágico, o Auth anónima + PIN como bloqueo local) y escribir **Reglas** que
    limiten `jimbo_data/$uid` a su dueño.
-2. **Ediciones compartidas sin control.** Cualquier usuario puede sobrescribir
+2. ⚠️ *Parcial: ahora exige sesión y valida la URL de la imagen, pero cualquier usuario con sesión sigue pudiendo editar los IBA para todos.* **Ediciones compartidas sin control.** Cualquier usuario puede sobrescribir
    cualquier cóctel IBA para todos (`jimbo_cocktails/{id}`). → Guardar ediciones por
    usuario o limitar la escritura con Reglas.
 3. **Fotos en base64 dentro de la Realtime Database.** Una foto de móvil son varios MB
