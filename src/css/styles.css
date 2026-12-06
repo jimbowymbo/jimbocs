@@ -787,3 +787,8 @@ header::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; h
 .pub-missing { text-align: center; padding: 30vh 1rem 0; }
 .share-msg a { color: var(--accent-strong); word-break: break-all; }
 @media (max-width: 560px) { .pub-card { grid-template-columns: minmax(0, 1fr); } .pub-art .art { min-height: 160px; aspect-ratio: 16/9; } }
+
+/* Aviso sin conexión */
+#offlineNote{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;max-width:min(92vw,520px);
+  padding:10px 16px;border-radius:12px;background:rgba(20,16,12,.94);color:#f3e7cf;border:1px solid rgba(201,162,92,.55);
+  font-size:.85rem;line-height:1.35;text-align:center;box-shadow:0 8px 28px rgba(0,0,0,.35)}

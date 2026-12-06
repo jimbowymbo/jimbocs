@@ -15,10 +15,17 @@ import { canon, canMakeWith, missingWith, rank, displayName } from './match.js';
 import { makeVersions, observePhotos, setPhotoFetcher, rememberPhoto } from './photos.js';
 import { scaleAmount, shoppingList, amountText } from './ronda.js';
 import { newShareId, shareable, shareUrl, renderPublic } from './public.js';
+import * as Offline from './offline.js';
 
 const dbRef=ref(db);
-const fbGet=async p=>{try{const s=await get(child(dbRef,p));return s.exists()?s.val():null;}catch{return null;}};
-const fbSet=async(p,v)=>{try{await set(ref(db,p),v);}catch{}};
+// Lecturas: si no hay conexión se usa la última copia guardada en el dispositivo.
+const fbGet=async p=>{
+  if(!navigator.onLine){const c=Offline.recall(p);if(c!==null)Offline.markOffline();return c;}
+  try{const s=await Offline.withTimeout(get(child(dbRef,p)));const v=s.exists()?s.val():null;Offline.remember(p,v);return v;}
+  catch{const c=Offline.recall(p);if(c!==null)Offline.markOffline();return c;}
+};
+// Escrituras: sin conexión Firebase las guarda en cola y no se espera por ellas.
+const fbSet=async(p,v)=>{Offline.patch(p,v);try{const w=set(ref(db,p),v);if(navigator.onLine)await w;else w.catch(()=>{});}catch{}};
 const setProgress=(pct,msg)=>{document.getElementById('splashBar').style.width=pct+'%';document.getElementById('splashMsg').textContent=msg;};
 
 // --- "Recordar este dispositivo" -------------------------------------------
