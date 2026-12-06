@@ -137,6 +137,29 @@ async function saveCocktailToDb(c){
 async function deleteCocktailFromDb(c){if(!isIBA(c))await fbSet(`${uPath('custom_cocktails')}/${c.id}`,null);}
 const saveMyData=()=>fbSet(uPath('my'),myData);
 
+// Sugerencia de la casa: algo que puedas preparar con tu despensa; si no,
+// algo que aún no hayas probado. Cambia con «Otra».
+let housePickId=null;
+function chooseHousePick(){
+  const pool=(myIngredients.size&&cocktails.filter(c=>canMake(c)).length?cocktails.filter(c=>canMake(c))
+    :cocktails.filter(c=>!(myData[c.id]&&myData[c.id].tried)));
+  const list=(pool.length?pool:cocktails).filter(c=>c.id!==housePickId);
+  housePickId=list.length?list[Math.floor(Math.random()*list.length)].id:null;
+}
+function renderHousePick(){
+  const el=document.getElementById('housePick');if(!el)return;
+  if(housePickId==null)chooseHousePick();
+  const c=cocktails.find(x=>x.id===housePickId);
+  if(!c){el.hidden=true;return;}
+  const why=myIngredients.size&&canMake(c)?'Lo tienes todo en tu despensa':(myData[c.id]&&myData[c.id].tried?'Uno de los tuyos':'Aún no lo has probado');
+  el.hidden=false;
+  el.innerHTML=`<button type="button" class="hp-main" onclick="openModal(${Number(c.id)})">
+      ${artHtml(c,artStyle,'thumb')}
+      <span class="hp-txt"><span class="kicker">Sugerencia de la casa</span><span class="hp-name">${sanitize(c.name)}</span><span class="hp-why">${sanitize(why)}</span></span>
+    </button>
+    <button type="button" class="hp-next" onclick="nextHousePick()" aria-label="Otra sugerencia" title="Otra sugerencia"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12a8 8 0 1 1-2.3-5.7"/><path d="M20 4v5h-5"/></svg></button>`;
+}
+window.nextHousePick=()=>{chooseHousePick();renderHousePick();};
 window.setCat=(cat,el)=>{selectedCat=cat;document.querySelectorAll('.chip-cat').forEach(c=>c.classList.remove('active'));el.classList.add('active');render();};
 
 function buildChips(){
@@ -157,6 +180,7 @@ window.render=function(){
   if(cm)list=list.filter(c=>canMake(c));
   const grid=document.getElementById('grid'),empty=document.getElementById('emptyMsg');
   document.getElementById('countBadge').textContent=list.length+' de '+cocktails.length;
+  renderHousePick();
   if(!list.length){grid.innerHTML='';empty.style.display='block';return;}
   empty.style.display='none';
   grid.innerHTML=list.map(c=>{
@@ -168,9 +192,9 @@ window.render=function(){
         ${my.tried?'<span class="badge-tried">Probado</span>':''}
       </div>
       <div class="card-body">
-        <div class="card-name">${sanitize(c.name)}</div>
         <div class="card-cat">${sanitize(c.cat)}</div>
-        ${c.taste?`<div class="card-taste">${sanitize(c.taste)}</div>`:''}
+        <div class="card-name">${sanitize(c.name)}</div>
+        ${c.taste?`<span class="card-rule" aria-hidden="true"></span><div class="card-taste">${sanitize(c.taste)}</div>`:''}
       </div>
     </button>`;
   }).join('');
@@ -186,7 +210,7 @@ window.openModal=function(id){
   document.getElementById('modalIngredients').innerHTML=c.ingredients.map(i=>{
     const have=myIngredients.has(i.n);
     const cls=myIngredients.size?(have?'ing-name ing-have':'ing-name ing-miss'):'ing-name';
-    return `<li><span class="${cls}">${myIngredients.size?(have?'✓ ':'✗ '):''}${sanitize(i.n)}</span><span class="ing-amount">${sanitize(i.a)}</span></li>`;
+    return `<li><span class="${cls}">${myIngredients.size?(have?'✓ ':'✗ '):''}${sanitize(i.n)}</span><span class="ing-leader" aria-hidden="true"></span><span class="ing-amount">${sanitize(i.a)}</span></li>`;
   }).join('');
   document.getElementById('modalInstructions').textContent=c.instructions;
   document.getElementById('modalGlass').textContent=c.glass||'—';
@@ -272,7 +296,7 @@ window.logout=(auto=false)=>{
   clearTimeout(_sesTimer);clearTimeout(_sesWarn);clearInterval(_sesInterval);
   document.getElementById('sessionWarning').style.display='none';
   currentUser=null;myData={};myIngredients=new Set();
-  cocktails=[];selectedLiquors=new Set();selectedCat='all';gridSize=1;artStyle='ilustracion';
+  cocktails=[];selectedLiquors=new Set();selectedCat='all';gridSize=1;artStyle='ilustracion';housePickId=null;
   document.getElementById('grid').style.gridTemplateColumns='';
   document.getElementById('app').style.display='none';
   closeModalDirect();closeConfig();closeQuiz();
@@ -450,6 +474,7 @@ window.createUser=async()=>{
 };
 async function loginAs(username){
   currentUser=username;
+  const hello=document.getElementById('cartaHello');if(hello)hello.textContent='Salud, '+username;
   setProgress(75,'Cargando tu colección…');
   document.getElementById('splashLoading').classList.remove('hidden');
   document.getElementById('userScreen').classList.add('hidden');
