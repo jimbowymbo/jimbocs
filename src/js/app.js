@@ -12,6 +12,7 @@ import { artHtml, ART_STYLES } from './art.js';
 import { THEMES, normalizeTheme } from './themes.js';
 import { mountIntro } from './intro.js';
 import { canon, canMakeWith, missingWith, rank } from './match.js';
+import { makeVersions, observePhotos, setPhotoFetcher, rememberPhoto } from './photos.js';
 
 const dbRef=ref(db);
 const fbGet=async p=>{try{const s=await get(child(dbRef,p));return s.exists()?s.val():null;}catch{return null;}};
@@ -36,7 +37,7 @@ const debounce=(fn,ms)=>{let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>f
 
 
 let cocktails=[],currentUser=null,myData={},myIngredients=new Set();
-let selectedLiquors=new Set(),selectedCat='all',currentId=null,currentRating=0,editImgBase64=null;
+let selectedLiquors=new Set(),selectedCat='all',currentId=null,currentRating=0;
 let historiaLoaded={},quizAnswers={},quizStep=0;
 let _pinBuf='',_pinTarget=null,_pendingLoginUser=null,_pinFailCount=0,_pinLocked=false,_pinLockTimer=null,_pendingRemember=true;
 let gridSize=1,theme='clasico',artStyle='ilustracion';
@@ -95,6 +96,17 @@ const buildQ=(ings,prof)=>({sabor:prof.sabor,alcohol:prof.alcohol,base:[],user:t
 const QUIZ_LABEL=Object.fromEntries(QUIZ.flatMap(q=>q.opts.map(o=>[q.id+':'+o.val,o.label])));
 
 const uPath=s=>`jimbo_data/${currentUser}/${s}`;
+const photoPath=(own,size,id)=>own?uPath(`photos/${size}/${id}`):`jimbo_photos/${size}/${id}`;
+setPhotoFetcher((own,id,size)=>fbGet(photoPath(own,size,id)));
+// Guarda las dos versiones de una foto y devuelve su versión (marca de tiempo).
+async function storePhoto(c,versions){
+  const own=!!c._own,v=Date.now();
+  await set(ref(db,photoPath(own,'thumb',c.id)),versions.thumb);
+  await set(ref(db,photoPath(own,'full',c.id)),versions.full);
+  rememberPhoto(own?1:0,c.id,v,versions);
+  return v;
+}
+async function dropPhoto(c){const own=!!c._own;await fbSet(photoPath(own,'thumb',c.id),null);await fbSet(photoPath(own,'full',c.id),null);}
 const isIBA=c=>IBA_SEED.some(x=>x.id===c.id);
 // Orden alfabético en español (ignora mayúsculas y tildes: «Ángel» va con la A).
 const _coll=new Intl.Collator('es',{sensitivity:'base',numeric:true});
@@ -160,7 +172,8 @@ async function loadUserData(){
   const own=uc?Object.values(uc).map(c=>{
     const q=c.q;const filler=q&&!q.user&&JSON.stringify(q.sabor)==='["dulce","fresco"]'&&JSON.stringify(q.alcohol)==='["medio"]';
     const fixed=filler?{...c,q:null}:c;
-    return (fixed.liquors&&fixed.liquors.length)?fixed:{...fixed,liquors:liquorsFrom(fixed.ingredients||[])};
+    const withL=(fixed.liquors&&fixed.liquors.length)?fixed:{...fixed,liquors:liquorsFrom(fixed.ingredients||[])};
+    return {...withL,_own:true};
   }):[];
   cocktails=[...base,...own];
   cocktails.sort(byName);
@@ -171,11 +184,12 @@ async function loadUserData(){
 
 // IBA: guarda solo los campos modificados en Firebase (override compartido)
 // Custom: guarda en el espacio personal del usuario
+const persistable=c=>Object.fromEntries(Object.entries(c).filter(([k])=>!k.startsWith('_')));
 async function saveCocktailToDb(c){
-  if(isIBA(c)) await fbSet(`jimbo_cocktails/${c.id}`,c);
-  else await fbSet(`${uPath('custom_cocktails')}/${c.id}`,c);
+  if(isIBA(c)) await set(ref(db,`jimbo_cocktails/${c.id}`),persistable(c));
+  else await set(ref(db,`${uPath('custom_cocktails')}/${c.id}`),persistable(c));
 }
-async function deleteCocktailFromDb(c){if(!isIBA(c))await fbSet(`${uPath('custom_cocktails')}/${c.id}`,null);}
+async function deleteCocktailFromDb(c){if(!isIBA(c)){await fbSet(`${uPath('custom_cocktails')}/${c.id}`,null);if(c.photo)await dropPhoto(c);}}
 const saveMyData=()=>fbSet(uPath('my'),myData);
 
 // Sugerencia de la casa: algo que puedas preparar con tu despensa; si no,
@@ -242,7 +256,7 @@ window.render=function(){
 };
 
 window.openModal=function(id){
-  currentId=id;currentRating=0;editImgBase64=null;
+  currentId=id;currentRating=0;editPhoto=null;
   const c=cocktails.find(x=>x.id===id);if(!c)return;
   document.getElementById('modalTitle').textContent=c.name;
   document.getElementById('modalCat').textContent=c.cat;
@@ -257,7 +271,7 @@ window.openModal=function(id){
   }).join('');
   document.getElementById('modalInstructions').textContent=c.instructions;
   document.getElementById('modalGlass').textContent=c.glass||'—';
-  document.getElementById('editImgUrl').value=c.img||'';
+  document.getElementById('editImgUrl').value=c.photo?'(foto guardada)':(c.img||'');
   document.getElementById('editImgFile').value='';
   document.getElementById('editName').value=c.name;
   document.getElementById('editCat').value=c.cat;
@@ -286,8 +300,29 @@ const _saveMyNow=async()=>{if(!currentId)return;myData[currentId]={tried:documen
 window.saveMy=_saveMyNow;
 // Al escribir notas se guarda 700 ms después de la última tecla, no en cada una.
 window.saveMyTyping=debounce(_saveMyNow,700);
-window.handleFileUpload=()=>{const f=document.getElementById('editImgFile').files[0];if(!f)return;const r=new FileReader();r.onload=e=>{editImgBase64=e.target.result;document.getElementById('editImgUrl').value='(imagen subida)';};r.readAsDataURL(f);};
-window.saveImg=async()=>{if(!currentId)return;const c=cocktails.find(x=>x.id===currentId);if(!c)return;c.img=editImgBase64||document.getElementById('editImgUrl').value.trim();await saveCocktailToDb(c);openModal(currentId);render();};
+let editPhoto=null;
+window.handleFileUpload=async()=>{
+  const f=document.getElementById('editImgFile').files[0];if(!f)return;
+  const url=document.getElementById('editImgUrl');url.value='Preparando foto…';
+  try{editPhoto=await makeVersions(f);const kb=Math.round((editPhoto.thumb.length+editPhoto.full.length)*3/4/1024);url.value=`(foto lista: ${kb} KB)`;}
+  catch{editPhoto=null;url.value='';alert('No se ha podido leer esa imagen.');}
+};
+window.saveImg=async()=>{
+  if(!currentId)return;const c=cocktails.find(x=>x.id===currentId);if(!c)return;
+  const msg=document.getElementById('editDataMsg');
+  try{
+    if(editPhoto){c.photo=await storePhoto(c,editPhoto);c.img='';editPhoto=null;}
+    else{
+      const u=document.getElementById('editImgUrl').value.trim();
+      if(c.photo&&u==='(foto guardada)')return;
+      if(u&&!/^https?:\/\//.test(u)){msg.textContent='Pega una dirección que empiece por https://';msg.className='status-msg err';return;}
+      if(c.photo){await dropPhoto(c);c.photo=null;}
+      c.img=u;
+    }
+    await saveCocktailToDb(c);
+  }catch{msg.textContent='No se ha podido guardar la foto (¿tienes permiso para editar esta ficha?).';msg.className='status-msg err';return;}
+  openModal(currentId);render();
+};
 window.addEditIngRow=(n='',a='')=>{const row=document.createElement('div');row.className='ing-item-row';row.innerHTML=`<input type="text" placeholder="Ingrediente" value="${sanitize(n)}" style="flex:2"><input type="text" placeholder="Cantidad" value="${sanitize(a)}" style="flex:1"><button class="remove-ing" onclick="this.parentNode.remove()">×</button>`;document.getElementById('editIngList').appendChild(row);};
 window.saveCocktailData=async()=>{
   if(!currentId)return;const c=cocktails.find(x=>x.id===currentId);if(!c)return;
@@ -551,6 +586,7 @@ async function loginAs(username){
     document.getElementById('splashLoading').classList.add('hidden');
     document.getElementById('app').style.display='block';
     buildChips();render();addIngRow();
+    migrateLegacyPhotos();
     document.getElementById('mProfile').innerHTML=profileHtml(null);
     applyGridSize(gridSize);
     resetSessionTimer();
@@ -579,5 +615,19 @@ async function init(){
   loadUserScreen();
   const last=loadLastUser();if(last){const ln=document.getElementById('loginName');if(ln&&!ln.value)ln.value=last;}
 }
+// Las fotos se cargan cuando aparecen en pantalla, se pinten donde se pinten.
+new MutationObserver(()=>observePhotos()).observe(document.body,{childList:true,subtree:true});
+
+// Fotos antiguas (guardadas enteras dentro de la ficha): se convierten una vez a
+// la versión ligera. Las de la carta común solo puede moverlas el administrador.
+async function migrateLegacyPhotos(){
+  const todo=cocktails.filter(c=>typeof c.img==='string'&&c.img.startsWith('data:image/')&&(c._own||(isIBA(c)&&currentUser===ADMIN_USER)));
+  for(const c of todo){
+    try{const v=await makeVersions(c.img);c.photo=await storePhoto(c,v);c.img='';await saveCocktailToDb(c);}
+    catch(e){console.warn('No se pudo convertir la foto de',c.name,e);}
+  }
+  if(todo.length)render();
+}
+
 mountIntro();
 init();

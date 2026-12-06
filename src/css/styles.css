@@ -734,3 +734,10 @@ header::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; h
 .pp[aria-pressed="true"] { background: var(--chip-on-bg); border-color: var(--chip-on-bg); color: var(--chip-on-ink); }
 .edit-row-top { align-items: flex-start; }
 .edit-row-top > label { padding-top: 6px; }
+
+/* Fotos cargadas bajo demanda */
+.art-lazy img { opacity: 0; transition: opacity .35s ease; }
+.art-lazy.art-loaded img { opacity: 1; }
+.art-lazy:not(.art-loaded):not(.art-broken)::before { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--ink) 6%, transparent) 50%, transparent 70%); background-size: 200% 100%; animation: shimmerBg 1.4s linear infinite; }
+@keyframes shimmerBg { from { background-position: 100% 0 } to { background-position: -100% 0 } }
