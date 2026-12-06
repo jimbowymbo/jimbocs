@@ -71,13 +71,16 @@ const QUIZ=[
 
 const uPath=s=>`jimbo_data/${currentUser}/${s}`;
 const isIBA=c=>IBA_SEED.some(x=>x.id===c.id);
+// Orden alfabético en español (ignora mayúsculas y tildes: «Ángel» va con la A).
+const _coll=new Intl.Collator('es',{sensitivity:'base',numeric:true});
+const byName=(a,b)=>_coll.compare(a.name||'',b.name||'');
 // Solo el administrador edita las fichas IBA (compartidas por todos). La regla
 // de la base de datos (firebase/*.rules*.json) es la que de verdad lo impide.
 const ADMIN_USER='jimbowymbo';
 const canEdit=c=>!isIBA(c)||currentUser===ADMIN_USER;
 const getImg=c=>c.img||'';
 const canMake=c=>myIngredients.size&&c.ingredients.every(i=>myIngredients.has(i.n));
-const allIngs=()=>{const s=new Set();cocktails.forEach(c=>c.ingredients.forEach(i=>s.add(i.n)));return[...s].sort();};
+const allIngs=()=>{const s=new Set();cocktails.forEach(c=>c.ingredients.forEach(i=>s.add(i.n)));return[...s].sort(_coll.compare);};
 
 const savePrefs=()=>{if(currentUser)fbSet(uPath('prefs'),{gridSize,theme,art:artStyle});};
 const THEME_KEY='jimbo_theme_v2';
@@ -120,11 +123,15 @@ async function loadUserData(){
   ]);
   // Base = IBA_SEED + overrides de Firebase para cócteles modificados
   const overrides = rOverrides || {};
+  // El Scofflaw estaba duplicado (ids 50 y 68): se conserva el 50 y se
+  // recuperan los datos que alguien hubiera guardado en el 68.
+  if(overrides[68]&&!overrides[50])overrides[50]={...overrides[68],id:50};
   const base = IBA_SEED.map(c => overrides[c.id] ? {...c,...overrides[c.id]} : c);
   const uc=await fbGet(uPath('custom_cocktails'));
   cocktails=uc?[...base,...Object.values(uc)]:[...base];
-  cocktails.sort((a,b)=>a.id-b.id);
+  cocktails.sort(byName);
   myData=rM?(typeof rM==='object'?rM:JSON.parse(rM)):{};
+  if(myData[68]&&!myData[50]){myData[50]=myData[68];delete myData[68];saveMyData();}
   myIngredients=rI&&Array.isArray(rI)?new Set(rI):new Set();
 }
 
@@ -171,7 +178,7 @@ window.render=function(){
   const q=document.getElementById('searchInput').value.toLowerCase();
   const tried=document.getElementById('triedOnly').checked;
   const cm=document.getElementById('canMake').checked;
-  let list=[...cocktails];
+  let list=[...cocktails].sort(byName); // siempre en orden alfabético, también tras crear o renombrar
   if(q)list=list.filter(c=>c.name.toLowerCase().includes(q)||c.ingredients.some(i=>i.n.toLowerCase().includes(q)));
   if(selectedCat==='x')list=list.filter(c=>c.cat==='Custom');
   else if(selectedCat!=='all')list=list.filter(c=>c.cat===CAT_FILTER[selectedCat]);
