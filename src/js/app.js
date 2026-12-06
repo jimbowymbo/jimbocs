@@ -2,9 +2,12 @@
 // Se carga como módulo ES (<script type="module">), por lo que los imports
 // de Firebase y de los datos de cócteles se resuelven aquí mismo.
 
-import { initializeApp } from 'https://www.gstatic.com/firebasejs/9.22.2/firebase-app.js';
-import { getDatabase, ref, set, get, child } from 'https://www.gstatic.com/firebasejs/9.22.2/firebase-database.js';
+import '../css/styles.css';
+import { initializeApp } from 'firebase/app';
+import { getDatabase, ref, set, get, child } from 'firebase/database';
 import { IBA_SEED } from './data.js';
+import { artHtml, ART_STYLES } from './art.js';
+import { THEMES, normalizeTheme } from './themes.js';
 
 const FB={apiKey:"AIzaSyCequ_IRHIuPfsceCEnKqgM29Nq9QEA6EY",authDomain:"jimbococktails.firebaseapp.com",databaseURL:"https://jimbococktails-default-rtdb.europe-west1.firebasedatabase.app",projectId:"jimbococktails",storageBucket:"jimbococktails.firebasestorage.app",messagingSenderId:"81027495505",appId:"1:81027495505:web:ad0b49a3badea79909aa70"};
 const db=getDatabase(initializeApp(FB));
@@ -28,7 +31,11 @@ const clearRemember=()=>{try{localStorage.removeItem(REMEMBER_KEY);}catch{}};
 const loadRemember=()=>{try{const raw=localStorage.getItem(REMEMBER_KEY);return raw?JSON.parse(raw):null;}catch{return null;}};
 const isDeviceRemembered=()=>{const r=loadRemember();return !!(r&&currentUser&&r.u===currentUser);};
 const escHtml=s=>typeof s==='string'?s.replace(/&/g,'&amp;').replace(/</g,'&lt;').replace(/>/g,'&gt;').replace(/"/g,'&quot;').replace(/'/g,'&#39;'):'';
-const sanitize=s=>{if(typeof s!=='string')return '';return typeof DOMPurify!=='undefined'?DOMPurify.sanitize(s,{ALLOWED_TAGS:[],ALLOWED_ATTR:[]}):escHtml(s);};
+// Escapa SIEMPRE (incluidas comillas): el texto acaba tanto en nodos como en
+// atributos (value="…", src="…"). DOMPurify con ALLOWED_TAGS:[] no escapaba las
+// comillas, lo que permitía romper un atributo desde un dato guardado.
+const sanitize=s=>escHtml(typeof s==='number'?String(s):s);
+const debounce=(fn,ms)=>{let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>fn(...a),ms);};};
 
 
 
@@ -36,7 +43,7 @@ let cocktails=[],currentUser=null,currentUserPinHash=null,myData={},myIngredient
 let selectedLiquors=new Set(),selectedCat='all',currentId=null,currentRating=0,editImgBase64=null;
 let historiaLoaded={},quizAnswers={},quizStep=0;
 let _pinBuf='',_pinTarget=null,_pendingLoginUser=null,_pinFailCount=0,_pinLocked=false,_pinLockTimer=null,_pendingRemember=true;
-let gridSize=1;
+let gridSize=1,theme='clasico',artStyle='ilustracion';
 const SESSION_MS=30*60*1000,WARN_MS=25*60*1000;
 let _sesTimer=null,_sesWarn=null,_sesInterval=null;
 
@@ -52,7 +59,9 @@ window.resetSessionTimer=function(){
   },WARN_MS);
   _sesTimer=setTimeout(()=>{clearInterval(_sesInterval);document.getElementById('sessionWarning').style.display='none';logout(true);},SESSION_MS);
 };
-['click','keydown','mousemove','touchstart','scroll'].forEach(ev=>document.addEventListener(ev,()=>{if(currentUser)resetSessionTimer();},{passive:true}));
+// Reinicia el temporizador como mucho cada 5 s (antes: en cada mousemove).
+let _lastActivity=0;
+['click','keydown','pointermove','touchstart','scroll'].forEach(ev=>document.addEventListener(ev,()=>{const n=Date.now();if(currentUser&&n-_lastActivity>5000){_lastActivity=n;resetSessionTimer();}},{passive:true}));
 
 const RATE={max:5,winMs:15*60*1000};
 async function checkRate(u){const d=await fbGet(`jimbo_login_attempts/${u}`),now=Date.now();if(!d)return{ok:true};if(d.lockedUntil>now){const m=Math.ceil((d.lockedUntil-now)/60000);return{ok:false,msg:`Demasiados intentos. Espera ${m} min.`};}if(now-d.firstAttempt>RATE.winMs){await fbSet(`jimbo_login_attempts/${u}`,null);return{ok:true};}if(d.count>=RATE.max){await fbSet(`jimbo_login_attempts/${u}`,{...d,lockedUntil:now+RATE.winMs});return{ok:false,msg:'Demasiados intentos. Espera 15 minutos.'};}return{ok:true};}
@@ -73,12 +82,35 @@ const getImg=c=>c.img||'';
 const canMake=c=>myIngredients.size&&c.ingredients.every(i=>myIngredients.has(i.n));
 const allIngs=()=>{const s=new Set();cocktails.forEach(c=>c.ingredients.forEach(i=>s.add(i.n)));return[...s].sort();};
 
-window.setTheme=m=>{
-  document.body.classList.toggle('dark-mode',m==='dark');
-  document.getElementById('btnLight')?.classList.toggle('active',m==='light');
-  document.getElementById('btnDark')?.classList.toggle('active',m==='dark');
-  if(currentUser)fbSet(uPath('prefs'),{gridSize,theme:m});
+const savePrefs=()=>{if(currentUser)fbSet(uPath('prefs'),{gridSize,theme,art:artStyle});};
+const THEME_KEY='jimbo_theme_v2';
+function applyTheme(t){
+  theme=normalizeTheme(t);
+  const meta=THEMES.find(x=>x.id===theme);
+  document.documentElement.dataset.theme=theme;
+  document.documentElement.style.colorScheme=meta.dark?'dark':'light';
+  document.querySelector('meta[name="theme-color"]')?.setAttribute('content',meta.meta);
+  document.querySelectorAll('.theme-card').forEach(b=>b.setAttribute('aria-pressed',b.dataset.theme===theme));
+  try{localStorage.setItem(THEME_KEY,theme);}catch{}
+}
+window.setTheme=t=>{applyTheme(t);savePrefs();};
+window.setArtStyle=a=>{
+  artStyle=ART_STYLES.some(x=>x.id===a)?a:'ilustracion';
+  document.querySelectorAll('.art-card').forEach(b=>b.setAttribute('aria-pressed',b.dataset.art===artStyle));
+  if(cocktails.length)render();
+  savePrefs();
 };
+function buildLookPickers(){
+  const tp=document.getElementById('themePicker'),ap=document.getElementById('artPicker');
+  if(tp)tp.innerHTML=THEMES.map(t=>`<button type="button" class="theme-card" data-theme="${t.id}" aria-pressed="${t.id===theme}" onclick="setTheme('${t.id}')">
+    <span class="theme-sw">${t.sw.map(c=>`<i style="background:${c}"></i>`).join('')}</span>
+    <span class="theme-name">${sanitize(t.label)}</span><span class="theme-desc">${sanitize(t.desc)}</span></button>`).join('');
+  const sample=cocktails.find(c=>c.name==='Negroni')||cocktails[0]||IBA_SEED[0];
+  if(ap)ap.innerHTML=ART_STYLES.map(a=>`<button type="button" class="art-card" data-art="${a.id}" aria-pressed="${a.id===artStyle}" onclick="setArtStyle('${a.id}')">
+    ${artHtml({...sample,img:''},a.id,'thumb')}<span class="theme-name">${sanitize(a.label)}</span><span class="theme-desc">${sanitize(a.hint)}</span></button>`).join('');
+}
+// Aplica el último tema usado en este dispositivo antes de pintar nada.
+try{applyTheme(localStorage.getItem(THEME_KEY)||'clasico');}catch{applyTheme('clasico');}
 
 
 
@@ -131,30 +163,29 @@ window.render=function(){
   if(!list.length){grid.innerHTML='';empty.style.display='block';return;}
   empty.style.display='none';
   grid.innerHTML=list.map(c=>{
-    const my=myData[c.id]||{},img=getImg(c);
-    return `<div class="card" id="card-${c.id}" onclick="openModal(${c.id})">
-      ${img?`<img class="card-img" src="${sanitize(img)}" alt="${sanitize(c.name)}" loading="lazy">`:''}
-      ${!img?`<div class="card-img-ph">${sanitize(c.emoji||'🍸')}</div>`:''}
-      ${my.rating?`<div class="card-rating" style="background:#1C2B3Acc;color:var(--gold2)">${'★'.repeat(my.rating)}</div>`:''}
+    const my=myData[c.id]||{},id=Number(c.id);
+    const stars=Math.max(0,Math.min(5,Number(my.rating)||0));
+    return `<button type="button" class="card" id="card-${id}" onclick="openModal(${id})">
+      <div class="card-media">${artHtml(c,artStyle,'card')}
+        ${stars?`<span class="card-rating" aria-label="${stars} de 5">${'★'.repeat(stars)}</span>`:''}
+        ${my.tried?'<span class="badge-tried">Probado</span>':''}
+      </div>
       <div class="card-body">
         <div class="card-name">${sanitize(c.name)}</div>
         <div class="card-cat">${sanitize(c.cat)}</div>
-        ${my.tried||my.rating?`<div class="card-badges">${my.tried?'<span class="badge-tried">Probado</span>':''}${my.rating?`<span class="badge-stars" style="color:var(--gold)">${'★'.repeat(my.rating)}</span>`:''}</div>`:''}
+        ${c.taste?`<div class="card-taste">${sanitize(c.taste)}</div>`:''}
       </div>
-    </div>`;
+    </button>`;
   }).join('');
 };
 
 window.openModal=function(id){
   currentId=id;currentRating=0;editImgBase64=null;
   const c=cocktails.find(x=>x.id===id);if(!c)return;
-  const img=getImg(c);
   document.getElementById('modalTitle').textContent=c.name;
   document.getElementById('modalCat').textContent=c.cat;
   document.getElementById('modalTaste').textContent=c.taste||'';
-  document.getElementById('modalImgWrap').innerHTML=img
-    ?`<img class="modal-img" src="${sanitize(img)}" alt="${sanitize(c.name)}" onerror="this.style.display='none';this.nextSibling.style.display='flex'"><div class="modal-img-ph" style="display:none">${sanitize(c.emoji||'🍸')}</div>`
-    :`<div class="modal-img-ph">${sanitize(c.emoji||'🍸')}</div>`;
+  document.getElementById('modalImgWrap').innerHTML=artHtml(c,artStyle,'modal');
   document.getElementById('modalIngredients').innerHTML=c.ingredients.map(i=>{
     const have=myIngredients.has(i.n);
     const cls=myIngredients.size?(have?'ing-name ing-have':'ing-name ing-miss'):'ing-name';
@@ -175,8 +206,7 @@ window.openModal=function(id){
   (c.ingredients||[]).forEach(i=>addEditIngRow(i.n,i.a));
   document.getElementById('editCustomOnly').style.display=!isIBA(c)?'block':'none';
   historiaLoaded[id]=false;
-  document.getElementById('historiaText').textContent='Cargando historia…';
-  if(c.historia){document.getElementById('historiaText').textContent=c.historia;historiaLoaded[id]=true;}
+  loadHistoria();
   loadMySection();
   switchTab('recipe',document.querySelector('.tabs .tab'));
   document.getElementById('overlay').classList.add('open');
@@ -186,7 +216,10 @@ window.openModal=function(id){
 function loadMySection(){const my=myData[currentId]||{};document.getElementById('triedCheck').checked=!!my.tried;document.getElementById('commentArea').value=my.comment||'';currentRating=my.rating||0;renderStars();}
 function renderStars(){document.getElementById('starsInput').innerHTML=[1,2,3,4,5].map(i=>`<span class="${i<=currentRating?'active':''}" onclick="setRating(${i})">★</span>`).join('');}
 window.setRating=n=>{currentRating=n;renderStars();saveMy();};
-window.saveMy=async()=>{if(!currentId)return;myData[currentId]={tried:document.getElementById('triedCheck').checked,rating:currentRating,comment:document.getElementById('commentArea').value};await saveMyData();render();};
+const _saveMyNow=async()=>{if(!currentId)return;myData[currentId]={tried:document.getElementById('triedCheck').checked,rating:currentRating,comment:document.getElementById('commentArea').value};await saveMyData();render();};
+window.saveMy=_saveMyNow;
+// Al escribir notas se guarda 700 ms después de la última tecla, no en cada una.
+window.saveMyTyping=debounce(_saveMyNow,700);
 window.handleFileUpload=()=>{const f=document.getElementById('editImgFile').files[0];if(!f)return;const r=new FileReader();r.onload=e=>{editImgBase64=e.target.result;document.getElementById('editImgUrl').value='(imagen subida)';};r.readAsDataURL(f);};
 window.saveImg=async()=>{if(!currentId)return;const c=cocktails.find(x=>x.id===currentId);if(!c)return;c.img=editImgBase64||document.getElementById('editImgUrl').value.trim();await saveCocktailToDb(c);openModal(currentId);render();};
 window.addEditIngRow=(n='',a='')=>{const row=document.createElement('div');row.className='ing-item-row';row.innerHTML=`<input type="text" placeholder="Ingrediente" value="${sanitize(n)}" style="flex:2"><input type="text" placeholder="Cantidad" value="${sanitize(a)}" style="flex:1"><button class="remove-ing" onclick="this.parentNode.remove()">×</button>`;document.getElementById('editIngList').appendChild(row);};
@@ -215,22 +248,16 @@ window.switchTab=(tab,el)=>{
   if(el?.classList)el.classList.add('active');
   if(tab==='historia'&&currentId&&!historiaLoaded[currentId])loadHistoria();
 };
-async function loadHistoria(){
+function loadHistoria(){
+  // Antes se llamaba a la API de Anthropic desde el navegador sin clave: en
+  // GitHub Pages siempre fallaba. Se muestra la historia guardada.
   const c=cocktails.find(x=>x.id===currentId);if(!c)return;
-  const el=document.getElementById('historiaText');
-  if(c.historia&&c.historia.length>30){el.textContent=c.historia;historiaLoaded[currentId]=true;return;}
-  el.textContent='Buscando historia…';
-  try{
-    const r=await fetch('https://api.anthropic.com/v1/messages',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({model:'claude-sonnet-4-20250514',max_tokens:500,messages:[{role:'user',content:`Escribe en español un párrafo breve y elegante (150-200 palabras) sobre la historia y origen del cocktail "${c.name}". Solo el texto, sin títulos ni formateo.`}]})});
-    const data=await r.json();
-    const text=(data.content||[]).filter(b=>b.type==='text').map(b=>b.text).join('');
-    if(text){el.textContent=text;historiaLoaded[currentId]=true;}
-    else el.textContent=c.historia||'Historia no disponible.';
-  }catch{el.textContent=c.historia||'Historia no disponible en este momento.';}
+  document.getElementById('historiaText').textContent=c.historia||'Aún no hay historia para este cóctel. Puedes escribirla en «Editar».';
+  historiaLoaded[currentId]=true;
 }
 window.closeModal=e=>{if(e.target===document.getElementById('overlay'))closeModalDirect();};
 window.closeModalDirect=()=>{document.getElementById('overlay').classList.remove('open');document.body.style.overflow='';currentId=null;};
-window.switchCfgTab=(p,el)=>{document.querySelectorAll('.cfg-tab').forEach(t=>t.classList.remove('active'));document.querySelectorAll('.cfg-panel').forEach(x=>x.classList.remove('active'));el.classList.add('active');document.getElementById('cfg'+p.charAt(0).toUpperCase()+p.slice(1)).classList.add('active');if(p==='despensa')buildIngGrid();if(p==='personal'){const sl=document.getElementById('gridSizeSlider');if(sl)sl.value=gridSize;}};
+window.switchCfgTab=(p,el)=>{document.querySelectorAll('.cfg-tab').forEach(t=>t.classList.remove('active'));document.querySelectorAll('.cfg-panel').forEach(x=>x.classList.remove('active'));el.classList.add('active');document.getElementById('cfg'+p.charAt(0).toUpperCase()+p.slice(1)).classList.add('active');if(p==='despensa')buildIngGrid();if(p==='personal'){const sl=document.getElementById('gridSizeSlider');if(sl)sl.value=gridSize;buildLookPickers();}};
 window.openConfig=()=>{document.getElementById('configOverlay').classList.add('open');document.body.style.overflow='hidden';const dr=document.getElementById('deviceRemember');if(dr)dr.checked=isDeviceRemembered();};
 window.toggleRememberDevice=checked=>{
   const msg=document.getElementById('deviceMsg');
@@ -244,7 +271,7 @@ window.logout=(auto=false)=>{
   clearTimeout(_sesTimer);clearTimeout(_sesWarn);clearInterval(_sesInterval);
   document.getElementById('sessionWarning').style.display='none';
   currentUser=null;currentUserPinHash=null;myData={};myIngredients=new Set();
-  cocktails=[];selectedLiquors=new Set();selectedCat='all';gridSize=1;
+  cocktails=[];selectedLiquors=new Set();selectedCat='all';gridSize=1;artStyle='ilustracion';
   document.getElementById('grid').style.gridTemplateColumns='';
   document.getElementById('app').style.display='none';
   closeModalDirect();closeConfig();closeQuiz();
@@ -280,12 +307,12 @@ window.changePin=async()=>{
   ['cpOld','cpNew','cpNew2'].forEach(id=>document.getElementById(id).value='');
   msg.textContent='✓ PIN actualizado.';msg.className='status-msg ok';setTimeout(()=>msg.textContent='',3000);
 };
-const GRID_SIZES=[155,210,280,360,460];
+const GRID_SIZES=[150,200,260,340,440];
 window.applyGridSize=val=>{
   gridSize=parseInt(val);
   document.getElementById('grid').style.gridTemplateColumns=`repeat(auto-fill,minmax(${GRID_SIZES[gridSize-1]}px,1fr))`;
   const sl=document.getElementById('gridSizeSlider');if(sl)sl.value=gridSize;
-  if(currentUser)fbSet(uPath('prefs'),{gridSize,theme:document.body.classList.contains('dark-mode')?'dark':'light'});
+  savePrefs();
 };
 
 window.openQuiz=()=>{quizAnswers={};quizStep=0;renderQuiz();document.getElementById('quizOverlay').classList.add('open');document.body.style.overflow='hidden';};
@@ -294,16 +321,13 @@ window.closeQuizModal=e=>{if(e.target===document.getElementById('quizOverlay'))c
 window.quizAnswer=(id,val)=>{quizAnswers[id]=val;quizStep++;if(quizStep>=QUIZ.length)showQuizResult();else renderQuiz();};
 function renderQuiz(){
   const body=document.getElementById('quizBody'),q=QUIZ[quizStep],prog=Math.round((quizStep/QUIZ.length)*100);
-  body.innerHTML=`<div style="padding:1.25rem;background:var(--cream)">
-    <div style="display:flex;align-items:center;gap:10px;margin-bottom:1.25rem">
-      <div style="flex:1;height:2px;background:var(--border);border-radius:1px"><div style="width:${prog}%;height:100%;background:var(--gold)"></div></div>
-      <span style="font-size:11px;color:var(--text3)">${quizStep+1}/${QUIZ.length}</span>
+  body.innerHTML=`<div class="quiz">
+    <div class="quiz-progress"><div class="quiz-bar"><i style="width:${prog}%"></i></div><span>${quizStep+1}/${QUIZ.length}</span></div>
+    <h3 class="quiz-q">${sanitize(q.q)}</h3>
+    <div class="quiz-opts">
+      ${q.opts.map(o=>`<button type="button" class="quiz-opt" onclick="quizAnswer('${sanitize(q.id)}','${sanitize(o.val)}')">${sanitize(o.label)}</button>`).join('')}
     </div>
-    <div style="font-family:'Cormorant Garamond',serif;font-size:1.3rem;font-weight:600;color:var(--text);margin-bottom:1rem">${sanitize(q.q)}</div>
-    <div style="display:flex;flex-direction:column;gap:7px">
-      ${q.opts.map(o=>`<button onclick="quizAnswer('${sanitize(q.id)}','${sanitize(o.val)}')" style="background:var(--cream2);border:1px solid var(--border2);color:var(--text2);padding:11px 14px;border-radius:2px;cursor:pointer;font-size:14px;font-family:'Jost',sans-serif;text-align:left;font-weight:300">${sanitize(o.label)}</button>`).join('')}
-    </div>
-    ${quizStep>0?`<button onclick="quizStep--;renderQuiz()" style="margin-top:1rem;background:transparent;border:none;color:var(--text3);font-size:12px;cursor:pointer;font-family:'Jost',sans-serif">← Anterior</button>`:''}
+    ${quizStep>0?`<button type="button" class="link-btn" onclick="quizStep--;renderQuiz()">← Anterior</button>`:''}
   </div>`;
 }
 function scoreMatch(c){
@@ -330,22 +354,19 @@ function showQuizResult(){
   for(let i=topPool.length-1;i>0;i--){const j=Math.floor(Math.random()*(i+1));[topPool[i],topPool[j]]=[topPool[j],topPool[i]];}
   const picks=topPool.slice(0,3).map(x=>x.c);
   if(picks.length<3){const rest=scored.filter(x=>x.s<top);for(let i=0;picks.length<3&&i<rest.length;i++)picks.push(rest[i].c);}
-  document.getElementById('quizBody').innerHTML=`<div style="padding:1.25rem;background:var(--cream)">
-    <div style="text-align:center;margin-bottom:1.25rem"><div style="font-size:2rem">✨</div><div style="font-family:'Cormorant Garamond',serif;font-size:1.3rem;font-weight:600;color:var(--text)">Puedes preparar esta noche</div><div style="font-size:12px;color:var(--text3);margin-top:4px">Con los ingredientes de tu despensa</div></div>
-    <div style="display:flex;flex-direction:column;gap:8px;margin-bottom:1.25rem">
-      ${picks.map(c=>`<div onclick="closeQuiz();openModal(${c.id})" style="display:flex;align-items:center;gap:12px;background:var(--cream2);border:1px solid var(--border2);padding:10px 12px;cursor:pointer;border-radius:2px">
-        <div style="width:48px;height:48px;flex-shrink:0;background:var(--border);display:flex;align-items:center;justify-content:center;font-size:1.6rem;overflow:hidden;border-radius:2px">
-          ${c.img?`<img src="${sanitize(c.img)}" style="width:100%;height:100%;object-fit:cover">`:sanitize(c.emoji||'🍸')}
-        </div>
-        <div style="flex:1;min-width:0">
-          <div style="font-family:'Cormorant Garamond',serif;font-size:1.05rem;font-weight:600;color:var(--text)">${sanitize(c.name)}</div>
-          <div style="font-size:11px;color:var(--text3);text-transform:uppercase;letter-spacing:1.5px">${sanitize(c.cat)}</div>
-          <div style="font-size:12px;color:var(--text2);font-style:italic;overflow:hidden;text-overflow:ellipsis;white-space:nowrap">${sanitize(c.taste||'')}</div>
-        </div>
-        <div style="color:var(--gold);font-size:18px">›</div>
-      </div>`).join('')}
+  const fromPantry=myIngredients.size&&picks.every(c=>canMake(c));
+  document.getElementById('quizBody').innerHTML=`<div class="quiz">
+    <div class="quiz-result-head"><div class="quiz-spark">✨</div>
+      <h3 class="quiz-q">${fromPantry?'Puedes preparar esta noche':'Te proponemos'}</h3>
+      <p class="quiz-sub">${fromPantry?'Con los ingredientes de tu despensa':'Marca tu despensa en Configuración para afinar la sugerencia'}</p></div>
+    <div class="quiz-picks">
+      ${picks.map(c=>`<button type="button" class="quiz-pick" onclick="closeQuiz();openModal(${Number(c.id)})">
+        ${artHtml(c,artStyle,'thumb')}
+        <span class="quiz-pick-txt"><span class="card-name">${sanitize(c.name)}</span><span class="card-cat">${sanitize(c.cat)}</span><span class="card-taste">${sanitize(c.taste||'')}</span></span>
+        <span class="quiz-chev">›</span>
+      </button>`).join('')}
     </div>
-    <button onclick="quizStep=0;quizAnswers={};renderQuiz()" class="btn btn-sm btn-full">Repetir</button>
+    <button type="button" onclick="quizStep=0;quizAnswers={};renderQuiz()" class="btn btn-full">Repetir</button>
   </div>`;
 }
 
@@ -390,6 +411,13 @@ window.pinDel=()=>{_pinBuf=_pinBuf.slice(0,-1);updateDots(false);document.getEle
 window.pinCancel=()=>{_pinBuf='';_pinTarget=null;document.getElementById('pinError').textContent='';updateDots(false);document.getElementById('pinOverlay').classList.remove('open');document.body.style.overflow='';if(_pinLockTimer){clearTimeout(_pinLockTimer);_pinLockTimer=null;}_pinLocked=false;_pinFailCount=0;};
 function updateDots(err){for(let i=0;i<4;i++){const d=document.getElementById('d'+i);d.className='pin-dot'+(i<_pinBuf.length?(err?' error':' filled'):'');}}
 
+document.addEventListener('keydown',e=>{
+  if(e.key!=='Escape')return;
+  if(document.getElementById('pinOverlay').classList.contains('open'))return;
+  if(document.getElementById('overlay').classList.contains('open'))closeModalDirect();
+  else if(document.getElementById('quizOverlay').classList.contains('open'))closeQuiz();
+  else if(document.getElementById('configOverlay').classList.contains('open'))closeConfig();
+});
 document.addEventListener('keydown',e=>{
   const pinVisible=document.getElementById('pinOverlay').classList.contains('open');
   if(!pinVisible)return;
@@ -438,7 +466,7 @@ async function loginAs(username,pinHashArr){
   try{await loadUserData();}catch{}
   try{
     const prefs=await fbGet(uPath('prefs'));
-    if(prefs){if(prefs.gridSize)gridSize=prefs.gridSize;if(prefs.theme)setTheme(prefs.theme);}
+    if(prefs){if(prefs.gridSize)gridSize=prefs.gridSize;if(prefs.theme)applyTheme(prefs.theme);if(prefs.art)artStyle=prefs.art;}
   }catch{}
   setProgress(100,'¡Listo!');
   setTimeout(()=>{
@@ -458,6 +486,13 @@ async function init(){
   // Firebase que su PIN no ha cambiado y, si coincide, entramos directamente
   // sin pedir usuario ni PIN. Si algo falla o no coincide, seguimos con el
   // flujo normal de acceso.
+  // Modo demo (npm run demo / muestrario): entra directamente como "demo".
+  if(import.meta.env.MODE==='demo'){
+    const ud=await fbGet('jimbo_users/demo');
+    await loginAs('demo',ud.pinHash);
+    import('./demo/showcase.js').then(m=>m.mountShowcase());
+    return;
+  }
   const rem=loadRemember();
   if(rem&&rem.u&&rem.h){
     try{
