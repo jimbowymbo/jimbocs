@@ -50,10 +50,27 @@ npm run preview      # sirve dist/ en local
 
 Ya no hay que ejecutar `npm run build` ni subir `dist/` a mano.
 
-## Seguridad: pendiente importante
+## Acceso y seguridad
 
-La autenticación actual (usuario + PIN de 4 dígitos con SHA-256 guardado en la base
-de datos, y límite de intentos controlado desde el navegador) **no protege los datos**:
-cualquiera que lea `jimbo_users` puede probar los 10.000 PIN posibles sin conexión, y
-el límite de intentos se puede saltar. La protección real debe venir de **Firebase
-Authentication + Reglas de seguridad** de la Realtime Database. Ver `docs/REVISION.md`.
+- Cada usuario es una cuenta de **Firebase Authentication** (usuario + PIN de 4 dígitos
+  como hasta ahora, pero lo comprueba el servidor de Firebase, que también limita los
+  intentos). El PIN ya no se guarda en la base de datos.
+- Las **reglas** de `firebase/` hacen que cada usuario solo pueda leer y escribir sus
+  propios datos, y que nadie sin sesión lea nada.
+- Los usuarios antiguos **se migran solos** la primera vez que entran con su PIN.
+
+### Puesta en marcha (una vez)
+
+1. Firebase Console → **Authentication → Comenzar → Método de acceso →
+   Correo electrónico/contraseña → Habilitar**.
+2. Realtime Database → **Reglas**: pega `firebase/database.rules.transition.json` y publica.
+3. Cuando todos los usuarios hayan entrado una vez, pega `firebase/database.rules.json`
+   (las finales) y publica. Puedes comprobarlo en Realtime Database → Datos: en
+   `jimbo_users` todos deben tener `migrated: true`.
+
+### Probar en local con los emuladores de Firebase
+
+```bash
+npm run emulators   # en una terminal (necesita Java)
+npm run dev:emu     # en otra: la app apuntando a los emuladores
+```

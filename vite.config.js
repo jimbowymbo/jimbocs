@@ -11,6 +11,7 @@ export default defineConfig(({ mode }) => ({
     alias: {
       'firebase/app': demo('firebase-app.js'),
       'firebase/database': demo('firebase-database.js'),
+      'firebase/auth': demo('firebase-auth.js'),
     },
   } : {},
   build: {
