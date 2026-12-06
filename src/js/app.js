@@ -10,6 +10,7 @@ import * as Auth from './auth.js';
 import { IBA_SEED } from './data.js';
 import { artHtml, ART_STYLES } from './art.js';
 import { THEMES, normalizeTheme } from './themes.js';
+import { mountIntro } from './intro.js';
 
 const dbRef=ref(db);
 const fbGet=async p=>{try{const s=await get(child(dbRef,p));return s.exists()?s.val():null;}catch{return null;}};
@@ -489,4 +490,5 @@ async function init(){
   loadUserScreen();
   const last=loadLastUser();if(last){const ln=document.getElementById('loginName');if(ln&&!ln.value)ln.value=last;}
 }
+mountIntro();
 init();

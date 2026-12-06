@@ -33,18 +33,70 @@
 </div>
 
 <div id="userScreen" class="hidden">
-  <div class="us-logo">
-    <svg class="us-logo-svg" width="64" height="76" viewBox="0 0 36 44" fill="none">
-      <polygon points="18,4 34,22 2,22" fill="none" stroke="currentColor" stroke-width="1.2"/>
-      <line x1="18" y1="22" x2="18" y2="36" stroke="currentColor" stroke-width="1.2"/>
-      <line x1="10" y1="36" x2="26" y2="36" stroke="currentColor" stroke-width="1.2"/>
-      <circle cx="28" cy="9" r="2.5" class="logo-dot" opacity="0.85"/>
-    </svg>
-    <div class="us-title">Jimbo</div>
-    <div class="us-sub">Cocktail Society</div>
+  <div class="us-bg" aria-hidden="true">
+    <svg class="us-rays" viewBox="0 0 1000 1000" preserveAspectRatio="xMidYMid slice"><g id="usRays"></g></svg>
+    <div class="us-lamp"></div>
+    <div class="us-grain"></div>
   </div>
-  <div id="userListBox" class="us-box">
-    <div class="us-sec-title">Accede a tu perfil</div>
+
+  <div class="us-layout">
+    <div class="us-hero" aria-hidden="true">
+      <div class="us-scene">
+        <svg class="us-glass" id="usGlass" viewBox="0 0 240 300" data-garnish="cherry">
+          <defs>
+            <clipPath id="usBowlClip"><path d="M34 64 Q34 136 120 140 Q206 136 206 64 Z"/></clipPath>
+            <linearGradient id="usLiqGrad" x1="0" y1="0" x2="0" y2="1">
+              <stop offset="0" class="liq-stop-a"/><stop offset="1" class="liq-stop-b"/>
+            </linearGradient>
+          </defs>
+          <g id="usGlassAll">
+            <ellipse class="g-floor" cx="120" cy="262" rx="70" ry="6"/>
+            <rect class="stream" x="118.6" y="-40" width="2.8" height="150" rx="1.4"/>
+            <g clip-path="url(#usBowlClip)">
+              <g class="liq">
+                <rect x="20" y="0" width="200" height="90" fill="url(#usLiqGrad)"/>
+                <ellipse class="liq-top" cx="120" cy="0" rx="92" ry="7"/>
+                <circle class="bub" cx="96" cy="58" r="1.6" style="--d:0s"/>
+                <circle class="bub" cx="128" cy="62" r="1.2" style="--d:1.1s"/>
+                <circle class="bub" cx="146" cy="55" r="1.4" style="--d:2.3s"/>
+                <circle class="bub" cx="110" cy="60" r="1" style="--d:3.1s"/>
+              </g>
+              <path class="glass-shine" d="M52 70 Q54 112 92 128" />
+            </g>
+            <g class="garn gn-cherry"><path class="gn-stalk" d="M122 70 Q126 44 146 36"/><circle cx="120" cy="76" r="9" class="gn-cherry-fruit"/><circle cx="116.5" cy="72.5" r="2.6" fill="#fff" opacity=".55"/></g>
+            <g class="garn gn-wheel"><circle cx="196" cy="58" r="17" class="gn-peel"/><circle cx="196" cy="58" r="13.5" class="gn-flesh"/><g class="gn-spokes"><line x1="183" y1="58" x2="209" y2="58"/><line x1="189.5" y1="46.7" x2="202.5" y2="69.3"/><line x1="189.5" y1="69.3" x2="202.5" y2="46.7"/></g></g>
+            <g class="garn gn-beans"><ellipse cx="106" cy="80" rx="5" ry="3.4" transform="rotate(-20 106 80)"/><ellipse cx="120" cy="82" rx="5" ry="3.4" transform="rotate(10 120 82)"/><ellipse cx="134" cy="79" rx="5" ry="3.4" transform="rotate(-8 134 79)"/></g>
+            <g class="garn gn-twist"><path d="M58 50 q10 -10 20 -2 q10 8 20 -2 q8 -8 16 -1" /></g>
+            <g class="garn gn-berries"><line x1="150" y1="34" x2="112" y2="84" class="gn-pick"/><circle cx="138" cy="50" r="6.5" class="gn-berry"/><circle cx="128" cy="63" r="6.5" class="gn-berry"/></g>
+            <path class="g-glass-line" d="M34 64 Q34 136 120 140 Q206 136 206 64"/>
+            <ellipse class="g-glass-line g-rim" cx="120" cy="64" rx="86" ry="8"/>
+            <path class="g-stem" d="M116.5 140 Q118.5 200 117 252 L123 252 Q121.5 200 123.5 140 Z"/>
+            <ellipse class="g-glass-line" cx="120" cy="256" rx="46" ry="6.5"/>
+          </g>
+        </svg>
+        <div class="us-counter"></div>
+        <svg class="us-reflect" viewBox="0 0 240 300"><use href="#usGlassAll"/></svg>
+      </div>
+      <div class="us-tonight" id="usTonight">
+        <span class="us-tonight-k">Esta noche</span>
+        <span class="us-tonight-name" id="usDrink">Manhattan</span>
+        <span class="us-tonight-recipe" id="usRecipe">Whisky de centeno · Vermut rojo · Angostura</span>
+      </div>
+    </div>
+
+    <div class="us-side">
+      <div class="us-brand">
+        <svg class="us-logo-svg" width="40" height="48" viewBox="0 0 36 44" fill="none" aria-hidden="true">
+          <polygon points="18,4 34,22 2,22" fill="none" stroke="currentColor" stroke-width="1.2"/>
+          <line x1="18" y1="22" x2="18" y2="36" stroke="currentColor" stroke-width="1.2"/>
+          <line x1="10" y1="36" x2="26" y2="36" stroke="currentColor" stroke-width="1.2"/>
+          <circle cx="28" cy="9" r="2.5" class="logo-dot" opacity="0.85"/>
+        </svg>
+        <h1 class="us-title">Jimbo</h1>
+        <div class="us-sub"><span>Cocktail Society</span></div>
+      </div>
+<div id="userListBox" class="us-box">
+    <div class="us-sec-title">Tu sitio en la barra</div>
     <input class="nuf-input" id="loginName" placeholder="Nombre de usuario" maxlength="20" autocomplete="off" onkeydown="if(event.key==='Enter') loginUser()">
     <label class="nuf-remember"><input type="checkbox" id="rememberMe" checked> Recordar mi usuario en este dispositivo</label>
     <div class="nuf-err" id="loginErr"></div>
@@ -64,6 +116,9 @@
     <button class="nuf-btn" onclick="createUser()">Crear y entrar</button>
     <button class="nuf-back" onclick="showUserList()">← Volver</button>
   </div>
+    </div>
+  </div>
+  <p class="us-foot">Bebe con moderación</p>
 </div>
 
 <div id="app">
