@@ -22,7 +22,7 @@
    hash, que funciona como contraseña. → Migrar a **Firebase Authentication** (correo
    o enlace mágico, o Auth anónima + PIN como bloqueo local) y escribir **Reglas** que
    limiten `jimbo_data/$uid` a su dueño.
-2. ⚠️ *Parcial: ahora exige sesión y valida la URL de la imagen, pero cualquier usuario con sesión sigue pudiendo editar los IBA para todos.* **Ediciones compartidas sin control.** Cualquier usuario puede sobrescribir
+2. ✅ *Resuelto: solo el administrador (jimbowymbo) edita las fichas IBA; el resto edita solo sus cócteles propios.* **Ediciones compartidas sin control.** Cualquier usuario puede sobrescribir
    cualquier cóctel IBA para todos (`jimbo_cocktails/{id}`). → Guardar ediciones por
    usuario o limitar la escritura con Reglas.
 3. **Fotos en base64 dentro de la Realtime Database.** Una foto de móvil son varios MB
