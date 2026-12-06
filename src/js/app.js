@@ -177,6 +177,21 @@ async function loadUserData(){
   // recuperan los datos que alguien hubiera guardado en el 68.
   if(overrides[68]&&!overrides[50])overrides[50]={...overrides[68],id:50};
   const normIngs=c=>Array.isArray(c.ingredients)?{...c,ingredients:c.ingredients.map(i=>({...i,n:displayName(i.n)}))}:c;
+  // Una edición guardada con el nombre de OTRO cóctel de la carta (p. ej. un
+  // segundo «Vesper» sobre la ficha de otro) lo duplicaba y tapaba el original:
+  // se descarta y, si entra el administrador, se borra de la base de datos.
+  const norm=n=>String(n||'').trim().toLowerCase();
+  const seedIdByName=new Map(IBA_SEED.map(c=>[norm(c.name),c.id]));
+  for(const c of IBA_SEED){
+    const o=overrides[c.id];
+    if(!o||!o.name||norm(o.name)===norm(c.name))continue;
+    const other=seedIdByName.get(norm(o.name));
+    if(other!==undefined&&other!==c.id){
+      console.warn(`Edición de «${c.name}» (id ${c.id}) con el nombre de «${o.name}»: descartada`);
+      delete overrides[c.id];
+      if(currentUser===ADMIN_USER)fbSet(`jimbo_cocktails/${c.id}`,null);
+    }
+  }
   const base = IBA_SEED.map(c => overrides[c.id] ? normIngs({...c,...overrides[c.id]}) : c);
   const uc=await fbGet(uPath('custom_cocktails'));
   // Los cócteles propios antiguos se guardaban con un perfil de relleno
