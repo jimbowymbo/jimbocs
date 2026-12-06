@@ -2,31 +2,55 @@
 
 const strip = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().trim();
 
-// Distintas formas de escribir el mismo ingrediente → una sola clave, para que
-// marcar «Sirope de azúcar» en la despensa sirva también a «Jarabe simple».
-const SYNONYMS = [
-  [/^(jarabe simple|jarabe de azucar|sirope de azucar|sirope simple)$/, 'sirope de azucar'],
-  [/^angostura( bitters)?$/, 'angostura bitters'],
-  [/^(amargo de naranja|orange bitters)$/, 'orange bitters'],
-  [/^(zumo de lima( fresco)?|lima)$/, 'zumo de lima'],
-  [/^(hojas de menta|menta fresca|menta|hierbabuena)$/, 'menta'],
-  [/^(hojas de albahaca|albahaca fresca|albahaca)$/, 'albahaca'],
-  [/^champagne( brut)?$/, 'champagne'],
-  [/^chartreuse amarill[ao]$/, 'chartreuse amarilla'],
-  [/^(licor )?marrasquino$/, 'marrasquino'],
-  [/^(rye whiskey|whisky de centeno)$/, 'whisky de centeno'],
-  [/^(vermouth dulce|vermouth rojo)$/, 'vermouth rojo'],
-  [/^(sirope de )?orgeat$/, 'orgeat'],
-  [/^curacao( naranja)?$/, 'curacao naranja'],
-  [/^(sirope de )?granadina$/, 'granadina'],
-];
+// Nombre único de cada ingrediente. A la izquierda el nombre que se muestra;
+// a la derecha otras formas en que aparece escrito (recetas antiguas, cócteles
+// propios, despensas guardadas). Todo se compara sin mayúsculas ni tildes.
+export const INGREDIENT_NAMES = {
+  'Sirope de azúcar': ['jarabe simple', 'jarabe de azucar', 'sirope simple', 'almibar', 'azucar liquido'],
+  'Angostura bitters': ['angostura', 'amargo de angostura'],
+  'Orange bitters': ['amargo de naranja', 'bitter de naranja'],
+  'Zumo de lima': ['zumo de lima fresco', 'jugo de lima'],
+  'Zumo de limón': ['zumo de limon fresco', 'jugo de limon'],
+  'Menta fresca': ['hojas de menta', 'menta', 'hierbabuena', 'hojas de hierbabuena'],
+  'Albahaca fresca': ['hojas de albahaca', 'albahaca'],
+  'Champagne': ['champagne brut', 'champan', 'cava'],
+  'Prosecco': ['prosecco aparte'],
+  'Chartreuse amarilla': ['chartreuse amarillo'],
+  'Licor marrasquino': ['marrasquino', 'maraschino'],
+  'Whisky de centeno': ['rye whiskey', 'rye', 'whiskey de centeno'],
+  'Vermouth rojo': ['vermouth dulce', 'vermut rojo', 'vermut dulce'],
+  'Vermouth seco': ['vermut seco'],
+  'Punt e Mes': ['vermouth rojo (punt e mes)'],
+  'Orgeat': ['sirope de orgeat', 'jarabe de almendra'],
+  'Curaçao naranja': ['curacao', 'curacao naranja'],
+  'Granadina': ['sirope de granadina', 'grenadine'],
+  'Tequila reposado': [],
+  'Ron oscuro': ['ron negro'],
+  'Licor de café': ['kahlua'],
+  'Scotch whisky': ['scotch whisky blend'],
+  'Whisky irlandés': ['irish whiskey'],
+  'Calvados': ['apple brandy', 'calvados o apple brandy'],
+  'Té negro': ['te negro frio', 'te negro concentrado'],
+  'Triple Sec': ['triple seco'],
+  'Zumo de naranja': ['jugo de naranja'],
+  'Zumo de pomelo': ['jugo de pomelo'],
+};
+const strip2 = s => String(s ?? '').normalize('NFD').replace(/[̀-ͯ]/g, '').toLowerCase().replace(/\s+/g, ' ').trim();
+const ALIAS = new Map();
+for (const [name, aliases] of Object.entries(INGREDIENT_NAMES)) {
+  ALIAS.set(strip2(name), name);
+  for (const a of aliases) ALIAS.set(strip2(a), name);
+}
+// Nombre unificado para mostrar y guardar.
+export function displayName(n) {
+  const t = String(n ?? '').trim();
+  return ALIAS.get(strip2(t)) || t;
+}
 // Siempre a mano: no hace falta marcarlos en la despensa.
 const ALWAYS = new Set(['agua caliente', 'sal', 'sal y pimienta', 'hielo', 'agua']);
 
 export function canon(name) {
-  const s = strip(name);
-  for (const [re, key] of SYNONYMS) if (re.test(s)) return key;
-  return s;
+  return strip2(displayName(name));
 }
 
 export function canMakeWith(c, pantry /* Set de nombres */) {
@@ -64,10 +88,10 @@ export function basesOf(c) {
 }
 
 export function profileOf(c) {
-  const na = isNonAlcoholic(c);
+  const na = (c.q?.alcohol || []).includes('cero') || isNonAlcoholic(c);
   return {
-    sabor: c.q?.sabor || null,                    // null = desconocido (p. ej. cócteles propios)
-    alcohol: na ? ['cero'] : (c.q?.alcohol || null),
+    sabor: c.q?.sabor?.length ? c.q.sabor : null,                    // null = desconocido (p. ej. cócteles propios)
+    alcohol: na ? ['cero'] : (c.q?.alcohol?.length ? c.q.alcohol : null),
     bases: basesOf(c),
     na,
   };

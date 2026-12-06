@@ -18,6 +18,7 @@
 </head>
 <body>
 
+<main id="publicView" hidden></main>
 <div id="sessionWarning">
   Tu sesión expira en <span id="sessionCountdown"></span> por inactividad.
   <button onclick="resetSessionTimer()">Seguir conectado</button>
@@ -139,6 +140,7 @@
     </div>
     <label class="search-wrap"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="m20 20-3.5-3.5"/></svg><input type="search" id="searchInput" placeholder="Buscar cocktail o ingrediente…" oninput="render()" aria-label="Buscar"></label>
     <button class="icon-btn icon-btn-accent" onclick="openQuiz()" title="¿Qué me apetece?" aria-label="¿Qué me apetece?"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3l1.8 4.7L18.5 9l-4.7 1.8L12 15.5l-1.8-4.7L5.5 9l4.7-1.3z"/><path d="M19 15l.8 2.2L22 18l-2.2.8L19 21l-.8-2.2L16 18l2.2-.8z"/></svg><span class="icon-btn-label">¿Qué me apetece?</span></button>
+    <button class="icon-btn ronda-btn" onclick="openRonda()" title="La ronda y lista de la compra" aria-label="La ronda"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 5h10l-5 6z"/><path d="M9 11v7M6 18h6"/><path d="M16 9h5M16 13h5M16 17h5"/></svg><span class="ronda-count" id="rondaCount" hidden>0</span></button>
     <button class="icon-btn" onclick="openConfig()" title="Configuración" aria-label="Configuración"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M4 7h10M18 7h2M4 17h4M12 17h8"/><circle cx="16" cy="7" r="2"/><circle cx="10" cy="17" r="2"/></svg></button>
     <button class="icon-btn" onclick="logout()" title="Cerrar sesión" aria-label="Cerrar sesión"><svg class="ico" viewBox="0 0 24 24" aria-hidden="true"><path d="M12 3v8"/><path d="M6.3 6.8a8 8 0 1 0 11.4 0"/></svg></button>
   </div>
@@ -188,6 +190,16 @@
         <div class="tab" id="tabEditBtn" onclick="switchTab('editar',this)">Editar</div>
       </div>
       <div id="tabRecipe">
+        <div class="serves">
+          <span class="serves-lbl">Para</span>
+          <button type="button" class="serves-btn" onclick="setServes(-1)" aria-label="Menos">−</button>
+          <strong id="servesN">1</strong>
+          <button type="button" class="serves-btn" onclick="setServes(1)" aria-label="Más">+</button>
+          <span class="serves-lbl" id="servesLbl">persona</span>
+          <button type="button" class="btn btn-sm" id="rondaToggle" onclick="toggleRonda()">+ A la ronda</button>
+          <button type="button" class="btn btn-sm" onclick="shareCocktail()">Compartir</button>
+        </div>
+        <p class="status-msg share-msg" id="shareMsg"></p>
         <div class="sec-title">Ingredientes</div>
         <ul class="ingredients" id="modalIngredients"></ul>
         <div class="sec-title">Preparación</div>
@@ -211,6 +223,7 @@
           </div>
           <div class="edit-row"><label>Emoji</label><input type="text" id="editEmoji" class="w-emoji"></div>
           <div class="edit-row"><label>Sabor</label><input type="text" id="editTaste"></div>
+          <div class="edit-row edit-row-top"><label>Perfil</label><div class="profile-pick" id="editProfile"></div></div>
           <div class="edit-row"><label>Copa</label><input type="text" id="editGlass"></div>
           <div class="edit-row"><label>Historia</label></div>
           <textarea class="edit-ta mb-s" id="editHistoria"></textarea>
@@ -236,6 +249,13 @@
         </div>
       </div>
     </div>
+  </div>
+</div>
+
+<div class="overlay" id="rondaOverlay" onclick="if(event.target===this)closeRonda()">
+  <div class="config-modal config-modal-sm">
+    <div class="config-header"><div class="config-title">La ronda</div><button class="modal-close" onclick="closeRonda()" aria-label="Cerrar">✕</button></div>
+    <div class="config-body" id="rondaBody"></div>
   </div>
 </div>
 
@@ -276,11 +296,13 @@
             <option value="Los Inolvidables">Los Inolvidables</option>
             <option value="Clásicos Contemporáneos">Clásicos Contemporáneos</option>
             <option value="Nueva Era">Nueva Era</option>
+            <option value="De autor">De autor</option>
             <option value="Custom">Personalizado</option>
           </select>
         </div>
         <div class="manual-section"><label class="manual-label">Emoji</label><input type="text" class="edit-input w-emoji" id="mEmoji" placeholder="🍸"></div>
-        <div class="manual-section"><label class="manual-label">Sabor</label><input type="text" class="edit-input" id="mTaste" placeholder="Ej: Seco, herbáceo…"></div>
+        <div class="manual-section"><label class="manual-label">Descripción del sabor</label><input type="text" class="edit-input" id="mTaste" placeholder="Ej: Seco, herbáceo…"></div>
+        <div class="manual-section"><label class="manual-label">Perfil para «¿Qué te apetece?»</label><div class="profile-pick" id="mProfile"></div><p class="hint mt-s">La base (gin, ron…) se deduce sola de los ingredientes.</p></div>
         <div class="manual-section"><label class="manual-label">Historia</label><textarea class="edit-ta" id="mHistoria" placeholder="Breve historia…"></textarea></div>
         <div class="manual-section"><label class="manual-label">Copa</label><input type="text" class="edit-input" id="mGlass" placeholder="Copa de cóctel"></div>
         <div class="manual-section"><label class="manual-label">Preparación</label><textarea class="edit-ta" id="mInstructions" placeholder="Instrucciones…"></textarea></div>

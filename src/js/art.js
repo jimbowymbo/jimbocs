@@ -117,6 +117,11 @@ function glassSvg(c) {
 // size: 'card' | 'modal' | 'thumb'
 export function artHtml(c, style = 'ilustracion', size = 'card') {
   const cls = `art art--${size}`;
+  if (c.photo) {
+    // Foto guardada en la base de datos: se descarga al hacerse visible (photos.js).
+    const want = size === 'modal' ? 'full' : 'thumb';
+    return `<div class="${cls} art-photo art-lazy"><img data-pid="${esc(c.id)}" data-own="${c._own ? 1 : 0}" data-size="${want}" data-v="${esc(c.photo)}" alt="${esc(c.name)}" decoding="async"><span class="art-fallback">${esc(c.emoji || '🍸')}</span></div>`;
+  }
   if (c.img) {
     return `<div class="${cls} art-photo"><img src="${esc(c.img)}" alt="${esc(c.name)}" loading="lazy" decoding="async"
       onerror="this.parentNode.classList.add('art-broken');this.remove()"><span class="art-fallback">${esc(c.emoji || '🍸')}</span></div>`;

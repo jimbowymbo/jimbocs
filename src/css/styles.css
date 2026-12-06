@@ -727,3 +727,68 @@ header::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; h
 .qp-tag.miss { border-color: color-mix(in srgb, var(--err) 45%, transparent); color: var(--err); }
 .quiz-note { font-size: 12.5px; color: var(--ink-3); margin: .2rem 0 .4rem; }
 .quiz-actions { display: flex; gap: 8px; justify-content: center; margin-top: 1rem; flex-wrap: wrap; }
+
+/* Perfil de sabor/graduación en Añadir y Editar */
+.profile-pick { display: flex; flex-direction: column; gap: 6px; flex: 1; min-width: 0; }
+.pp-row { display: flex; flex-wrap: wrap; gap: 5px; }
+.pp[aria-pressed="true"] { background: var(--chip-on-bg); border-color: var(--chip-on-bg); color: var(--chip-on-ink); }
+.edit-row-top { align-items: flex-start; }
+.edit-row-top > label { padding-top: 6px; }
+
+/* Fotos cargadas bajo demanda */
+.art-lazy img { opacity: 0; transition: opacity .35s ease; }
+.art-lazy.art-loaded img { opacity: 1; }
+.art-lazy:not(.art-loaded):not(.art-broken)::before { content: ''; position: absolute; inset: 0;
+  background: linear-gradient(100deg, transparent 30%, color-mix(in srgb, var(--ink) 6%, transparent) 50%, transparent 70%); background-size: 200% 100%; animation: shimmerBg 1.4s linear infinite; }
+@keyframes shimmerBg { from { background-position: 100% 0 } to { background-position: -100% 0 } }
+
+/* Raciones y la ronda */
+.serves { display: inline-flex; align-items: center; gap: 8px; flex-wrap: wrap; justify-content: center; }
+#tabRecipe > .serves { display: flex; margin: .2rem 0 .4rem; }
+.serves-lbl { font-size: 13px; color: var(--ink-3); }
+.serves strong { min-width: 1.4em; text-align: center; font-family: var(--font-display); font-size: 1.25rem; color: var(--ink); }
+.serves-btn { width: 32px; height: 32px; border-radius: 50%; border: 1px solid var(--line-2); background: transparent; color: var(--ink); font-size: 18px; line-height: 1; display: inline-flex; align-items: center; justify-content: center; }
+.serves-btn:hover { border-color: var(--accent); color: var(--accent-strong); }
+#rondaToggle { margin-left: 6px; }
+.ronda-btn { position: relative; }
+.ronda-count { position: absolute; top: -4px; right: -4px; min-width: 18px; height: 18px; padding: 0 5px; border-radius: 9px; background: var(--accent); color: var(--accent-ink); font-size: 11px; font-weight: 700; display: flex; align-items: center; justify-content: center; }
+.ronda-count[hidden] { display: none; }
+.ronda-items { list-style: none; display: flex; flex-direction: column; gap: 8px; margin-bottom: .5rem; }
+.ronda-item { display: flex; align-items: center; gap: 10px; padding: 6px; border: 1px solid var(--line); border-radius: var(--radius-sm); background: color-mix(in srgb, var(--surface-2) 60%, transparent); }
+.ronda-item .art--thumb { width: 46px; height: 46px; }
+.ronda-name { flex: 1; min-width: 0; text-align: left; background: none; border: 0; font-family: var(--font-display); font-size: 1.1rem; color: var(--ink); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.ronda-have { opacity: .7; }
+.ronda-empty { text-align: center; padding: 1.5rem .5rem; }
+
+/* Carta compartida (vista pública) */
+#publicView { position: relative; min-height: 100dvh; isolation: isolate; padding-bottom: 2rem; }
+#publicView[hidden] { display: none; }
+.pub-header { padding: .9rem clamp(.9rem, 3vw, 2rem); display: flex; justify-content: center; position: relative; }
+.pub-header::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; height: 1px; background: linear-gradient(90deg, transparent, var(--accent), transparent); }
+.pub-header .logo-wrap { text-decoration: none; }
+.pub-header .logo-jimbo { color: var(--header-ink); }
+.pub-head { grid-template-columns: minmax(0, 1fr); }
+.pub-head .carta-title { grid-column: 1; }
+.pub-list { max-width: 900px; margin: 1rem auto 0; padding: 0 clamp(.9rem, 3vw, 2rem); display: flex; flex-direction: column; gap: 14px; }
+.pub-card { display: grid; grid-template-columns: 180px minmax(0, 1fr); gap: 0; border: 1px solid color-mix(in srgb, var(--accent) 25%, var(--line)); border-radius: var(--radius); overflow: hidden; background: color-mix(in srgb, var(--surface) 86%, transparent); }
+.pub-art .art { height: 100%; aspect-ratio: auto; min-height: 180px; background: var(--rays), var(--art-bg); }
+.pub-body { padding: 14px 18px; }
+.pub-body .card-name { font-size: 1.5rem; margin: 2px 0 2px; }
+.pub-body .card-taste { display: block; -webkit-line-clamp: unset; font-family: var(--font-display); font-style: italic; color: var(--ink-2); margin-bottom: 6px; }
+.pub-serves { font-size: 12px; letter-spacing: .14em; text-transform: uppercase; color: var(--accent-strong); margin-bottom: 4px; }
+.pub-body .ingredients { max-width: none; }
+.pub-body details { margin-top: 8px; }
+.pub-body summary { cursor: pointer; font-size: 13px; color: var(--accent-strong); letter-spacing: .06em; }
+.pub-body details p { margin-top: 8px; }
+.pub-glass { font-size: 13px; color: var(--ink-3); }
+.pub-foot { text-align: center; margin-top: 2rem; }
+.pub-foot .btn { display: inline-flex; text-decoration: none; }
+.pub-legal { text-align: center; }
+.pub-missing { text-align: center; padding: 30vh 1rem 0; }
+.share-msg a { color: var(--accent-strong); word-break: break-all; }
+@media (max-width: 560px) { .pub-card { grid-template-columns: minmax(0, 1fr); } .pub-art .art { min-height: 160px; aspect-ratio: 16/9; } }
+
+/* Aviso sin conexión */
+#offlineNote{position:fixed;left:50%;bottom:16px;transform:translateX(-50%);z-index:9999;max-width:min(92vw,520px);
+  padding:10px 16px;border-radius:12px;background:rgba(20,16,12,.94);color:#f3e7cf;border:1px solid rgba(201,162,92,.55);
+  font-size:.85rem;line-height:1.35;text-align:center;box-shadow:0 8px 28px rgba(0,0,0,.35)}

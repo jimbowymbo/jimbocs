@@ -13,6 +13,7 @@ import {
   browserLocalPersistence, browserSessionPersistence, reauthenticateWithCredential,
   EmailAuthProvider, updatePassword, onAuthStateChanged,
 } from 'firebase/auth';
+import { rememberName, nameFor } from './offline.js';
 import { ref, get, set } from 'firebase/database';
 import { auth, db } from './firebase.js';
 
@@ -50,6 +51,7 @@ function friendly(e) {
 // Enlaza nombre de usuario ↔ uid. Idempotente: las reglas dejan reescribir
 // el nombre solo a su dueño, y lo rechazan si es de otra persona.
 async function link(name, uid) {
+  rememberName(uid, name);
   await set(ref(db, `jimbo_usernames/${name}`), uid);
   await set(ref(db, `jimbo_accounts/${uid}`), name);
 }
@@ -135,8 +137,11 @@ export function restoreSession() {
     const off = onAuthStateChanged(auth, async user => {
       off();
       if (!user) return resolve(null);
-      const name = await read(`jimbo_accounts/${user.uid}`);
-      if (!name) { await logout(); return resolve(null); }
+      let name = navigator.onLine ? await read(`jimbo_accounts/${user.uid}`) : null;
+      // Sin conexión: el nombre guardado la última vez en este dispositivo.
+      if (!name && !navigator.onLine) name = nameFor(user.uid);
+      if (!name) { if (navigator.onLine) await logout(); return resolve(null); }
+      rememberName(user.uid, name);
       resolve(name);
     }, () => resolve(null));
   });

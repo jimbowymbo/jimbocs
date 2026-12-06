@@ -11,11 +11,21 @@ import { IBA_SEED } from './data.js';
 import { artHtml, ART_STYLES } from './art.js';
 import { THEMES, normalizeTheme } from './themes.js';
 import { mountIntro } from './intro.js';
-import { canon, canMakeWith, missingWith, rank } from './match.js';
+import { canon, canMakeWith, missingWith, rank, displayName } from './match.js';
+import { makeVersions, observePhotos, setPhotoFetcher, rememberPhoto } from './photos.js';
+import { scaleAmount, shoppingList, amountText } from './ronda.js';
+import { newShareId, shareable, shareUrl, renderPublic } from './public.js';
+import * as Offline from './offline.js';
 
 const dbRef=ref(db);
-const fbGet=async p=>{try{const s=await get(child(dbRef,p));return s.exists()?s.val():null;}catch{return null;}};
-const fbSet=async(p,v)=>{try{await set(ref(db,p),v);}catch{}};
+// Lecturas: si no hay conexión se usa la última copia guardada en el dispositivo.
+const fbGet=async p=>{
+  if(!navigator.onLine){const c=Offline.recall(p);if(c!==null)Offline.markOffline();return c;}
+  try{const s=await Offline.withTimeout(get(child(dbRef,p)));const v=s.exists()?s.val():null;Offline.remember(p,v);return v;}
+  catch{const c=Offline.recall(p);if(c!==null)Offline.markOffline();return c;}
+};
+// Escrituras: sin conexión Firebase las guarda en cola y no se espera por ellas.
+const fbSet=async(p,v)=>{Offline.patch(p,v);try{const w=set(ref(db,p),v);if(navigator.onLine)await w;else w.catch(()=>{});}catch{}};
 const setProgress=(pct,msg)=>{document.getElementById('splashBar').style.width=pct+'%';document.getElementById('splashMsg').textContent=msg;};
 
 // --- "Recordar este dispositivo" -------------------------------------------
@@ -36,7 +46,7 @@ const debounce=(fn,ms)=>{let t;return(...a)=>{clearTimeout(t);t=setTimeout(()=>f
 
 
 let cocktails=[],currentUser=null,myData={},myIngredients=new Set();
-let selectedLiquors=new Set(),selectedCat='all',currentId=null,currentRating=0,editImgBase64=null;
+let selectedLiquors=new Set(),selectedCat='all',currentId=null,currentRating=0;
 let historiaLoaded={},quizAnswers={},quizStep=0;
 let _pinBuf='',_pinTarget=null,_pendingLoginUser=null,_pinFailCount=0,_pinLocked=false,_pinLockTimer=null,_pendingRemember=true;
 let gridSize=1,theme='clasico',artStyle='ilustracion';
@@ -69,9 +79,43 @@ const QUIZ=[
   {id:'alcohol',q:'¿Cuánto alcohol quieres?',opts:[{label:'Sin alcohol',val:'cero'},{label:'Suave y ligero',val:'suave'},{label:'Medio, lo justo',val:'medio'},{label:'Potente y directo',val:'potente'},{label:'Me es indiferente',val:'any'}]},
   {id:'base',q:'¿Con qué base te apetece?',opts:[{label:'Gin',val:'gin'},{label:'Vodka',val:'vodka'},{label:'Ron',val:'rum'},{label:'Whisky / Bourbon',val:'whisky'},{label:'Tequila / Mezcal',val:'tequila'},{label:'Brandy / Coñac / Pisco',val:'brandy'},{label:'Sin preferencia',val:'any'}]},
 ];
+// --- Perfil (sabor y graduación) de un cóctel, editable por el usuario ------
+const SABORES=[['amargo','Amargo y seco'],['dulce','Dulce y frutal'],['fresco','Fresco y cítrico'],['cremoso','Cremoso o especiado']];
+const GRADOS=[['cero','Sin alcohol'],['suave','Suave'],['medio','Medio'],['potente','Potente'],['','No lo sé']];
+function profileHtml(q){
+  const sab=new Set(q?.sabor||[]),alc=(q?.alcohol||[])[0]||'';
+  return `<div class="pp-row" data-kind="sabor" aria-label="Sabor (puedes elegir varios)">${SABORES.map(([v,l])=>`<button type="button" class="chip pp" data-val="${v}" aria-pressed="${sab.has(v)}">${l}</button>`).join('')}</div>
+    <div class="pp-row" data-kind="alcohol" aria-label="Graduación">${GRADOS.map(([v,l])=>`<button type="button" class="chip pp" data-val="${v}" aria-pressed="${alc===v}">${l}</button>`).join('')}</div>`;
+}
+function readProfile(el){
+  const sabor=[...el.querySelectorAll('[data-kind="sabor"] [aria-pressed="true"]')].map(b=>b.dataset.val);
+  const a=el.querySelector('[data-kind="alcohol"] [aria-pressed="true"]')?.dataset.val||'';
+  return {sabor,alcohol:a?[a]:[]};
+}
+document.addEventListener('click',e=>{
+  const b=e.target.closest('.profile-pick .pp');if(!b)return;
+  const row=b.parentElement;
+  if(row.dataset.kind==='alcohol')row.querySelectorAll('.pp').forEach(x=>x.setAttribute('aria-pressed',x===b));
+  else b.setAttribute('aria-pressed',b.getAttribute('aria-pressed')!=='true');
+});
+// Licores del filtro a partir de los ingredientes (antes los propios quedaban vacíos
+// y aparecían con cualquier licor marcado).
+const liquorsFrom=ings=>{const t=ings.map(i=>i.n.toLowerCase()).join(' | ');return LIQUORS.filter(l=>new RegExp('(^|[^a-záéíóúüñç])'+l.toLowerCase().replace(/[.*+?^${}()|[\]\\]/g,'\\$&')+'($|[^a-záéíóúüñç])').test(t)||(l==='Rum'&&/\bron\b/.test(t))||(l==='Whisky'&&/whisk|rye|scotch/.test(t)));};
+const buildQ=(ings,prof)=>({sabor:prof.sabor,alcohol:prof.alcohol,base:[],user:true});
 const QUIZ_LABEL=Object.fromEntries(QUIZ.flatMap(q=>q.opts.map(o=>[q.id+':'+o.val,o.label])));
 
 const uPath=s=>`jimbo_data/${currentUser}/${s}`;
+const photoPath=(own,size,id)=>own?uPath(`photos/${size}/${id}`):`jimbo_photos/${size}/${id}`;
+setPhotoFetcher((own,id,size)=>fbGet(photoPath(own,size,id)));
+// Guarda las dos versiones de una foto y devuelve su versión (marca de tiempo).
+async function storePhoto(c,versions){
+  const own=!!c._own,v=Date.now();
+  await set(ref(db,photoPath(own,'thumb',c.id)),versions.thumb);
+  await set(ref(db,photoPath(own,'full',c.id)),versions.full);
+  rememberPhoto(own?1:0,c.id,v,versions);
+  return v;
+}
+async function dropPhoto(c){const own=!!c._own;await fbSet(photoPath(own,'thumb',c.id),null);await fbSet(photoPath(own,'full',c.id),null);}
 const isIBA=c=>IBA_SEED.some(x=>x.id===c.id);
 // Orden alfabético en español (ignora mayúsculas y tildes: «Ángel» va con la A).
 const _coll=new Intl.Collator('es',{sensitivity:'base',numeric:true});
@@ -84,7 +128,9 @@ const getImg=c=>c.img||'';
 const canMake=c=>canMakeWith(c,myIngredients);
 const haveIng=n=>{const k=canon(n);for(const m of myIngredients)if(canon(m)===k)return true;return false;};
 // Un solo nombre por ingrediente aunque en las recetas se escriba distinto.
-const allIngs=()=>{const m=new Map();cocktails.forEach(c=>c.ingredients.forEach(i=>{const k=canon(i.n);if(k&&!m.has(k))m.set(k,i.n);}));return[...m.values()].sort(_coll.compare);};
+const allIngs=()=>{const m=new Map();cocktails.forEach(c=>(c.ingredients||[]).forEach(i=>{const d=displayName(i.n),k=canon(d);if(k&&!m.has(k))m.set(k,d);}));return[...m.values()].sort(_coll.compare);};
+// Sugerencias al escribir un ingrediente: siempre los nombres unificados.
+function refreshIngDatalist(){let dl=document.getElementById('ingNames');if(!dl){dl=document.createElement('datalist');dl.id='ingNames';document.body.appendChild(dl);}dl.innerHTML=allIngs().map(n=>`<option value="${sanitize(n)}">`).join('');}
 
 const savePrefs=()=>{if(currentUser)fbSet(uPath('prefs'),{gridSize,theme,art:artStyle});};
 const THEME_KEY='jimbo_theme_v2';
@@ -130,22 +176,36 @@ async function loadUserData(){
   // El Scofflaw estaba duplicado (ids 50 y 68): se conserva el 50 y se
   // recuperan los datos que alguien hubiera guardado en el 68.
   if(overrides[68]&&!overrides[50])overrides[50]={...overrides[68],id:50};
-  const base = IBA_SEED.map(c => overrides[c.id] ? {...c,...overrides[c.id]} : c);
+  const normIngs=c=>Array.isArray(c.ingredients)?{...c,ingredients:c.ingredients.map(i=>({...i,n:displayName(i.n)}))}:c;
+  const base = IBA_SEED.map(c => overrides[c.id] ? normIngs({...c,...overrides[c.id]}) : c);
   const uc=await fbGet(uPath('custom_cocktails'));
-  cocktails=uc?[...base,...Object.values(uc)]:[...base];
+  // Los cócteles propios antiguos se guardaban con un perfil de relleno
+  // (dulce·fresco·medio) que nadie eligió: se trata como «sin perfil».
+  const own=uc?Object.values(uc).map(c=>{
+    const q=c.q;const filler=q&&!q.user&&JSON.stringify(q.sabor)==='["dulce","fresco"]'&&JSON.stringify(q.alcohol)==='["medio"]';
+    const fixed=normIngs(filler?{...c,q:null}:c);
+    const withL=(fixed.liquors&&fixed.liquors.length)?fixed:{...fixed,liquors:liquorsFrom(fixed.ingredients||[])};
+    return {...withL,_own:true};
+  }):[];
+  cocktails=[...base,...own];
   cocktails.sort(byName);
   myData=rM?(typeof rM==='object'?rM:JSON.parse(rM)):{};
+  ronda=(await fbGet(uPath('ronda')))||{};
   if(myData[68]&&!myData[50]){myData[50]=myData[68];delete myData[68];saveMyData();}
-  myIngredients=rI&&Array.isArray(rI)?new Set(rI):new Set();
+  // Despensa con los nombres unificados (y guardada así si venía con otros).
+  const rawPantry=rI&&Array.isArray(rI)?rI:[];
+  myIngredients=new Set(rawPantry.map(displayName));
+  if(rawPantry.length&&(myIngredients.size!==rawPantry.length||rawPantry.some(n=>!myIngredients.has(n))))fbSet(uPath('ings'),[...myIngredients]);
 }
 
 // IBA: guarda solo los campos modificados en Firebase (override compartido)
 // Custom: guarda en el espacio personal del usuario
+const persistable=c=>Object.fromEntries(Object.entries(c).filter(([k])=>!k.startsWith('_')));
 async function saveCocktailToDb(c){
-  if(isIBA(c)) await fbSet(`jimbo_cocktails/${c.id}`,c);
-  else await fbSet(`${uPath('custom_cocktails')}/${c.id}`,c);
+  if(isIBA(c)) await set(ref(db,`jimbo_cocktails/${c.id}`),persistable(c));
+  else await set(ref(db,`${uPath('custom_cocktails')}/${c.id}`),persistable(c));
 }
-async function deleteCocktailFromDb(c){if(!isIBA(c))await fbSet(`${uPath('custom_cocktails')}/${c.id}`,null);}
+async function deleteCocktailFromDb(c){if(!isIBA(c)){await fbSet(`${uPath('custom_cocktails')}/${c.id}`,null);if(c.photo)await dropPhoto(c);}}
 const saveMyData=()=>fbSet(uPath('my'),myData);
 
 // Sugerencia de la casa: algo que puedas preparar con tu despensa; si no,
@@ -186,7 +246,7 @@ window.render=function(){
   if(q)list=list.filter(c=>c.name.toLowerCase().includes(q)||c.ingredients.some(i=>i.n.toLowerCase().includes(q)));
   if(selectedCat==='x')list=list.filter(c=>c.cat==='Custom');
   else if(selectedCat!=='all')list=list.filter(c=>c.cat===CAT_FILTER[selectedCat]);
-  if(selectedLiquors.size)list=list.filter(c=>!c.liquors||!c.liquors.length||[...selectedLiquors].every(l=>c.liquors.includes(l)));
+  if(selectedLiquors.size)list=list.filter(c=>[...selectedLiquors].every(l=>(c.liquors||[]).includes(l)));
   if(tried)list=list.filter(c=>myData[c.id]&&myData[c.id].tried);
   if(cm)list=list.filter(c=>canMake(c));
   const grid=document.getElementById('grid'),empty=document.getElementById('emptyMsg');
@@ -211,8 +271,82 @@ window.render=function(){
   }).join('');
 };
 
+// --- Raciones y «la ronda» (lista de la compra) -------------------------------
+let ronda={},serves=1;
+function renderRecipe(c){
+  document.getElementById('servesN').textContent=serves;
+  document.getElementById('servesLbl').textContent=serves===1?'persona':'personas';
+  const inR=ronda[c.id]!=null,t=document.getElementById('rondaToggle');
+  t.textContent=inR?'✓ En la ronda':'+ A la ronda';t.classList.toggle('btn-primary',inR);
+  document.getElementById('modalIngredients').innerHTML=c.ingredients.map(i=>{
+    const have=haveIng(i.n);
+    const cls=myIngredients.size?(have?'ing-name ing-have':'ing-name ing-miss'):'ing-name';
+    return `<li><span class="${cls}">${myIngredients.size?(have?'✓ ':'✗ '):''}${sanitize(i.n)}</span><span class="ing-leader" aria-hidden="true"></span><span class="ing-amount">${sanitize(scaleAmount(i.a,serves))}</span></li>`;
+  }).join('');
+}
+const saveRonda=()=>{fbSet(uPath('ronda'),Object.keys(ronda).length?ronda:null);updateRondaCount();};
+function updateRondaCount(){const n=Object.keys(ronda).length,b=document.getElementById('rondaCount');if(b){b.hidden=!n;b.textContent=n;}}
+window.setServes=d=>{const c=cocktails.find(x=>x.id===currentId);if(!c)return;serves=Math.max(1,Math.min(20,serves+d));if(ronda[c.id]!=null){ronda[c.id]=serves;saveRonda();}renderRecipe(c);};
+window.toggleRonda=()=>{const c=cocktails.find(x=>x.id===currentId);if(!c)return;if(ronda[c.id]!=null)delete ronda[c.id];else ronda[c.id]=serves;saveRonda();renderRecipe(c);};
+window.openRonda=()=>{renderRonda();document.getElementById('rondaOverlay').classList.add('open');document.body.style.overflow='hidden';};
+window.closeRonda=()=>{document.getElementById('rondaOverlay').classList.remove('open');document.body.style.overflow='';};
+window.rondaStep=(id,d)=>{if(ronda[id]==null)return;ronda[id]=Math.max(1,Math.min(20,ronda[id]+d));saveRonda();renderRonda();};
+window.rondaRemove=id=>{delete ronda[id];saveRonda();renderRonda();};
+window.rondaClear=()=>{if(!confirm('¿Vaciar la ronda?'))return;ronda={};saveRonda();renderRonda();};
+function rondaText(){
+  const list=shoppingList(ronda,cocktails,haveIng),items=Object.entries(ronda).map(([id,n])=>[cocktails.find(c=>String(c.id)===id),n]).filter(x=>x[0]);
+  const L=['La ronda · Jimbo Cocktail Society','',...items.map(([c,n])=>`• ${c.name} ×${n}`),''];
+  const miss=list.filter(e=>!e.have),have=list.filter(e=>e.have);
+  if(myIngredients.size){L.push('Te falta:',...miss.map(e=>`- ${e.name}: ${amountText(e)}`));if(have.length)L.push('','Ya tienes:',...have.map(e=>`- ${e.name}: ${amountText(e)}`));}
+  else L.push('Ingredientes:',...list.map(e=>`- ${e.name}: ${amountText(e)}`));
+  return L.join('\n');
+}
+window.rondaCopy=async()=>{const t=rondaText(),m=document.getElementById('rondaMsg');try{await navigator.clipboard.writeText(t);m.textContent='✓ Lista copiada.';}catch{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');m.textContent='✓ Lista copiada.';}catch{m.textContent='No se ha podido copiar.';}ta.remove();}};
+function renderRonda(){
+  const body=document.getElementById('rondaBody');
+  const items=Object.entries(ronda).map(([id,n])=>[cocktails.find(c=>String(c.id)===id),n]).filter(x=>x[0]);
+  if(!items.length){body.innerHTML=`<div class="ronda-empty"><p class="quiz-sub">La ronda está vacía.</p><p class="hint">Abre un cóctel y pulsa «+ A la ronda» para planear una noche y sacar la lista de la compra.</p></div>`;return;}
+  const list=shoppingList(ronda,cocktails,haveIng);
+  const row=e=>`<li><span class="ing-name">${sanitize(e.name)}</span><span class="ing-leader" aria-hidden="true"></span><span class="ing-amount">${sanitize(amountText(e))}</span></li>`;
+  const miss=list.filter(e=>!e.have),have=list.filter(e=>e.have);
+  body.innerHTML=`<ul class="ronda-items">${items.map(([c,n])=>`<li class="ronda-item">
+      ${artHtml(c,artStyle,'thumb')}
+      <button type="button" class="ronda-name" onclick="closeRonda();openModal(${Number(c.id)})">${sanitize(c.name)}</button>
+      <span class="serves"><button type="button" class="serves-btn" onclick="rondaStep(${Number(c.id)},-1)" aria-label="Menos">−</button><strong>${n}</strong><button type="button" class="serves-btn" onclick="rondaStep(${Number(c.id)},1)" aria-label="Más">+</button></span>
+      <button type="button" class="remove-ing" onclick="rondaRemove(${Number(c.id)})" aria-label="Quitar">×</button></li>`).join('')}</ul>
+    ${myIngredients.size?`<div class="sec-title">Te falta</div>${miss.length?`<ul class="ingredients">${miss.map(row).join('')}</ul>`:'<p class="hint">Nada: lo tienes todo en la despensa.</p>'}
+      ${have.length?`<div class="sec-title">Ya tienes</div><ul class="ingredients ronda-have">${have.map(row).join('')}</ul>`:''}`
+      :`<div class="sec-title">Lista de la compra</div><ul class="ingredients">${list.map(row).join('')}</ul><p class="hint">Marca tu despensa en Configuración y separaremos lo que ya tienes.</p>`}
+    <div class="quiz-actions"><button type="button" class="btn btn-primary" onclick="rondaCopy()">Copiar lista</button><button type="button" class="btn" onclick="shareRonda()">Compartir carta</button><button type="button" class="btn btn-danger" onclick="rondaClear()">Vaciar</button></div>
+    <p class="status-msg" id="rondaMsg"></p>`;
+}
+// --- Compartir (enlace público de solo lectura) -------------------------------
+async function shareItems(items,title,msgEl){
+  msgEl.className='status-msg';msgEl.textContent='Creando enlace…';
+  const sid=newShareId();
+  try{await set(ref(db,`jimbo_shared/${sid}`),{title,by:currentUser,uid:auth.currentUser.uid,at:Date.now(),items});}
+  catch{msgEl.className='status-msg err';msgEl.textContent='No se ha podido crear el enlace.';return;}
+  const url=shareUrl(sid);
+  msgEl.innerHTML=`Enlace público (solo lectura): <a href="${sanitize(url)}" target="_blank" rel="noopener">${sanitize(url)}</a>`;
+  if(navigator.share){try{await navigator.share({title:`${title} · Jimbo`,url});return;}catch{}}
+  try{await navigator.clipboard.writeText(url);msgEl.insertAdjacentHTML('afterbegin','✓ Copiado. ');}catch{}
+}
+window.shareCocktail=()=>{const c=cocktails.find(x=>x.id===currentId);if(c)shareItems([shareable(c,serves)],c.name,document.getElementById('shareMsg'));};
+window.shareRonda=()=>{
+  const items=Object.entries(ronda).map(([id,n])=>{const c=cocktails.find(x=>String(x.id)===id);return c?shareable(c,n):null;}).filter(Boolean);
+  if(items.length)shareItems(items,`La ronda de ${currentUser}`,document.getElementById('rondaMsg'));
+};
+async function showPublicCarta(sid){
+  const root=document.getElementById('publicView'),appUrl=location.pathname;
+  document.getElementById('splashLoading').classList.add('hidden');
+  root.hidden=false;
+  let data=null;try{data=await fbGet(`jimbo_shared/${sid}`);}catch{}
+  if(!data){root.innerHTML=`<div class="pub-missing"><h2 class="quiz-q">Esta carta ya no existe</h2><p><a class="btn btn-primary" href="${sanitize(appUrl)}">Ir a Jimbo</a></p></div>`;return;}
+  document.title=`${data.title||'Carta'} · Jimbo Cocktail Society`;
+  renderPublic(root,data,appUrl);
+}
 window.openModal=function(id){
-  currentId=id;currentRating=0;editImgBase64=null;
+  currentId=id;currentRating=0;editPhoto=null;
   const c=cocktails.find(x=>x.id===id);if(!c)return;
   document.getElementById('modalTitle').textContent=c.name;
   document.getElementById('modalCat').textContent=c.cat;
@@ -220,19 +354,18 @@ window.openModal=function(id){
   if(by){by.hidden=!c.author;by.innerHTML=c.author?`Creado por <strong>${sanitize(c.author)}</strong>${c.origin?` · ${sanitize(c.origin)}`:''}`:'';}
   document.getElementById('modalTaste').textContent=c.taste||'';
   document.getElementById('modalImgWrap').innerHTML=artHtml(c,artStyle,'modal');
-  document.getElementById('modalIngredients').innerHTML=c.ingredients.map(i=>{
-    const have=haveIng(i.n);
-    const cls=myIngredients.size?(have?'ing-name ing-have':'ing-name ing-miss'):'ing-name';
-    return `<li><span class="${cls}">${myIngredients.size?(have?'✓ ':'✗ '):''}${sanitize(i.n)}</span><span class="ing-leader" aria-hidden="true"></span><span class="ing-amount">${sanitize(i.a)}</span></li>`;
-  }).join('');
+  serves=ronda[id]||1;
+  document.getElementById('shareMsg').textContent='';
+  renderRecipe(c);
   document.getElementById('modalInstructions').textContent=c.instructions;
   document.getElementById('modalGlass').textContent=c.glass||'—';
-  document.getElementById('editImgUrl').value=c.img||'';
+  document.getElementById('editImgUrl').value=c.photo?'(foto guardada)':(c.img||'');
   document.getElementById('editImgFile').value='';
   document.getElementById('editName').value=c.name;
   document.getElementById('editCat').value=c.cat;
   document.getElementById('editEmoji').value=c.emoji||'';
   document.getElementById('editTaste').value=c.taste||'';
+  document.getElementById('editProfile').innerHTML=profileHtml(c.q);
   document.getElementById('editGlass').value=c.glass||'';
   document.getElementById('editHistoria').value=c.historia||'';
   document.getElementById('editInstructions').value=c.instructions||'';
@@ -255,9 +388,30 @@ const _saveMyNow=async()=>{if(!currentId)return;myData[currentId]={tried:documen
 window.saveMy=_saveMyNow;
 // Al escribir notas se guarda 700 ms después de la última tecla, no en cada una.
 window.saveMyTyping=debounce(_saveMyNow,700);
-window.handleFileUpload=()=>{const f=document.getElementById('editImgFile').files[0];if(!f)return;const r=new FileReader();r.onload=e=>{editImgBase64=e.target.result;document.getElementById('editImgUrl').value='(imagen subida)';};r.readAsDataURL(f);};
-window.saveImg=async()=>{if(!currentId)return;const c=cocktails.find(x=>x.id===currentId);if(!c)return;c.img=editImgBase64||document.getElementById('editImgUrl').value.trim();await saveCocktailToDb(c);openModal(currentId);render();};
-window.addEditIngRow=(n='',a='')=>{const row=document.createElement('div');row.className='ing-item-row';row.innerHTML=`<input type="text" placeholder="Ingrediente" value="${sanitize(n)}" style="flex:2"><input type="text" placeholder="Cantidad" value="${sanitize(a)}" style="flex:1"><button class="remove-ing" onclick="this.parentNode.remove()">×</button>`;document.getElementById('editIngList').appendChild(row);};
+let editPhoto=null;
+window.handleFileUpload=async()=>{
+  const f=document.getElementById('editImgFile').files[0];if(!f)return;
+  const url=document.getElementById('editImgUrl');url.value='Preparando foto…';
+  try{editPhoto=await makeVersions(f);const kb=Math.round((editPhoto.thumb.length+editPhoto.full.length)*3/4/1024);url.value=`(foto lista: ${kb} KB)`;}
+  catch{editPhoto=null;url.value='';alert('No se ha podido leer esa imagen.');}
+};
+window.saveImg=async()=>{
+  if(!currentId)return;const c=cocktails.find(x=>x.id===currentId);if(!c)return;
+  const msg=document.getElementById('editDataMsg');
+  try{
+    if(editPhoto){c.photo=await storePhoto(c,editPhoto);c.img='';editPhoto=null;}
+    else{
+      const u=document.getElementById('editImgUrl').value.trim();
+      if(c.photo&&u==='(foto guardada)')return;
+      if(u&&!/^https?:\/\//.test(u)){msg.textContent='Pega una dirección que empiece por https://';msg.className='status-msg err';return;}
+      if(c.photo){await dropPhoto(c);c.photo=null;}
+      c.img=u;
+    }
+    await saveCocktailToDb(c);
+  }catch{msg.textContent='No se ha podido guardar la foto (¿tienes permiso para editar esta ficha?).';msg.className='status-msg err';return;}
+  openModal(currentId);render();
+};
+window.addEditIngRow=(n='',a='')=>{const row=document.createElement('div');row.className='ing-item-row';row.innerHTML=`<input type="text" placeholder="Ingrediente" list="ingNames" autocomplete="off" value="${sanitize(n)}" style="flex:2"><input type="text" placeholder="Cantidad" value="${sanitize(a)}" style="flex:1"><button class="remove-ing" onclick="this.parentNode.remove()">×</button>`;document.getElementById('editIngList').appendChild(row);};
 window.saveCocktailData=async()=>{
   if(!currentId)return;const c=cocktails.find(x=>x.id===currentId);if(!c)return;
   c.name=document.getElementById('editName').value.trim()||c.name;
@@ -268,11 +422,14 @@ window.saveCocktailData=async()=>{
   c.historia=document.getElementById('editHistoria').value.trim();
   c.instructions=document.getElementById('editInstructions').value.trim();
   const rows=[...document.getElementById('editIngList').querySelectorAll('.ing-item-row')];
-  c.ingredients=rows.map(r=>{const ins=r.querySelectorAll('input');return{n:ins[0].value.trim(),a:ins[1].value.trim()};}).filter(i=>i.n);
+  c.ingredients=rows.map(r=>{const ins=r.querySelectorAll('input');return{n:displayName(ins[0].value),a:ins[1].value.trim()};}).filter(i=>i.n);
+  const prof=readProfile(document.getElementById('editProfile'));
+  c.q={...(c.q||{}),sabor:prof.sabor,alcohol:prof.alcohol,user:true};
+  if(!isIBA(c))c.liquors=liquorsFrom(c.ingredients);
   await saveCocktailToDb(c);
   document.getElementById('editDataMsg').textContent='✓ Guardado.';document.getElementById('editDataMsg').className='status-msg ok';
   setTimeout(()=>document.getElementById('editDataMsg').textContent='',2500);
-  openModal(currentId);render();
+  openModal(currentId);render();refreshIngDatalist();
 };
 window.deleteCocktail=async()=>{if(!confirm('¿Eliminar este cocktail?'))return;const c=cocktails.find(x=>x.id===currentId);await deleteCocktailFromDb(c);cocktails=cocktails.filter(x=>x.id!==currentId);closeModalDirect();render();};
 window.switchTab=(tab,el)=>{
@@ -309,7 +466,7 @@ window.logout=(auto=false)=>{
   clearTimeout(_sesTimer);clearTimeout(_sesWarn);clearInterval(_sesInterval);
   document.getElementById('sessionWarning').style.display='none';
   currentUser=null;myData={};myIngredients=new Set();
-  cocktails=[];selectedLiquors=new Set();selectedCat='all';gridSize=1;artStyle='ilustracion';housePickId=null;
+  ronda={};updateRondaCount();cocktails=[];selectedLiquors=new Set();selectedCat='all';gridSize=1;artStyle='ilustracion';housePickId=null;
   document.getElementById('grid').style.gridTemplateColumns='';
   document.getElementById('app').style.display='none';
   closeModalDirect();closeConfig();closeQuiz();
@@ -319,16 +476,17 @@ window.logout=(auto=false)=>{
 };
 window.closeConfig=()=>{document.getElementById('configOverlay').classList.remove('open');document.body.style.overflow='';};
 window.closeConfigModal=e=>{if(e.target===document.getElementById('configOverlay'))closeConfig();};
-window.addIngRow=(n='',a='')=>{const row=document.createElement('div');row.className='ing-item-row';row.innerHTML=`<input type="text" placeholder="Ingrediente" value="${sanitize(n)}" style="flex:2"><input type="text" placeholder="Cantidad" value="${sanitize(a)}" style="flex:1"><button class="remove-ing" onclick="this.parentNode.remove()">×</button>`;document.getElementById('mIngList').appendChild(row);};
+window.addIngRow=(n='',a='')=>{const row=document.createElement('div');row.className='ing-item-row';row.innerHTML=`<input type="text" placeholder="Ingrediente" list="ingNames" autocomplete="off" value="${sanitize(n)}" style="flex:2"><input type="text" placeholder="Cantidad" value="${sanitize(a)}" style="flex:1"><button class="remove-ing" onclick="this.parentNode.remove()">×</button>`;document.getElementById('mIngList').appendChild(row);};
 window.saveManual=async()=>{
   const name=document.getElementById('mName').value.trim();
   if(!name){document.getElementById('manualMsg').textContent='El nombre es obligatorio.';document.getElementById('manualMsg').className='status-msg err';return;}
   const rows=[...document.getElementById('mIngList').querySelectorAll('.ing-item-row')];
-  const ings=rows.map(r=>{const ins=r.querySelectorAll('input');return{n:ins[0].value.trim(),a:ins[1].value.trim()};}).filter(i=>i.n);
-  const c={id:Date.now(),name,cat:document.getElementById('mCat').value,emoji:document.getElementById('mEmoji').value||'🍸',taste:document.getElementById('mTaste').value,historia:document.getElementById('mHistoria').value,glass:document.getElementById('mGlass').value,instructions:document.getElementById('mInstructions').value,ingredients:ings,img:document.getElementById('mImg').value.trim(),liquors:[],q:{sabor:['dulce','fresco'],alcohol:['medio'],base:['otros']}};
-  await saveCocktailToDb(c);cocktails.push(c);render();
+  const ings=rows.map(r=>{const ins=r.querySelectorAll('input');return{n:displayName(ins[0].value),a:ins[1].value.trim()};}).filter(i=>i.n);
+  const c={id:Date.now(),name,cat:document.getElementById('mCat').value,emoji:document.getElementById('mEmoji').value||'🍸',taste:document.getElementById('mTaste').value,historia:document.getElementById('mHistoria').value,glass:document.getElementById('mGlass').value,instructions:document.getElementById('mInstructions').value,ingredients:ings,img:document.getElementById('mImg').value.trim(),liquors:liquorsFrom(ings),q:buildQ(ings,readProfile(document.getElementById('mProfile')))};
+  await saveCocktailToDb(c);cocktails.push(c);render();refreshIngDatalist();
   ['mName','mEmoji','mTaste','mHistoria','mGlass','mInstructions','mImg'].forEach(id=>document.getElementById(id).value='');
   document.getElementById('mIngList').innerHTML='';
+  document.getElementById('mProfile').innerHTML=profileHtml(null);
   document.getElementById('manualMsg').textContent=`✓ "${sanitize(name)}" añadido.`;document.getElementById('manualMsg').className='status-msg ok';
   setTimeout(()=>document.getElementById('manualMsg').textContent='',3000);
 };
@@ -515,7 +673,9 @@ async function loginAs(username){
   setTimeout(()=>{
     document.getElementById('splashLoading').classList.add('hidden');
     document.getElementById('app').style.display='block';
-    buildChips();render();addIngRow();
+    buildChips();render();addIngRow();updateRondaCount();refreshIngDatalist();
+    migrateLegacyPhotos();
+    document.getElementById('mProfile').innerHTML=profileHtml(null);
     applyGridSize(gridSize);
     resetSessionTimer();
   },400);
@@ -531,6 +691,9 @@ async function init(){
     import('./demo/showcase.js').then(m=>m.mountShowcase());
     return;
   }
+  // Carta compartida: vista pública sin iniciar sesión.
+  const sid=new URLSearchParams(location.search).get('carta');
+  if(sid&&/^[A-Za-z0-9_-]{10,24}$/.test(sid)){await showPublicCarta(sid);return;}
   // Sesión guardada por Firebase Auth en este navegador.
   setProgress(70,'Recordando tu perfil…');
   const restored=await Auth.restoreSession();
@@ -543,5 +706,19 @@ async function init(){
   loadUserScreen();
   const last=loadLastUser();if(last){const ln=document.getElementById('loginName');if(ln&&!ln.value)ln.value=last;}
 }
+// Las fotos se cargan cuando aparecen en pantalla, se pinten donde se pinten.
+new MutationObserver(()=>observePhotos()).observe(document.body,{childList:true,subtree:true});
+
+// Fotos antiguas (guardadas enteras dentro de la ficha): se convierten una vez a
+// la versión ligera. Las de la carta común solo puede moverlas el administrador.
+async function migrateLegacyPhotos(){
+  const todo=cocktails.filter(c=>typeof c.img==='string'&&c.img.startsWith('data:image/')&&(c._own||(isIBA(c)&&currentUser===ADMIN_USER)));
+  for(const c of todo){
+    try{const v=await makeVersions(c.img);c.photo=await storePhoto(c,v);c.img='';await saveCocktailToDb(c);}
+    catch(e){console.warn('No se pudo convertir la foto de',c.name,e);}
+  }
+  if(todo.length)render();
+}
+
 mountIntro();
 init();
