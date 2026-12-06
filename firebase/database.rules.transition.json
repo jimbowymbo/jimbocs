@@ -48,6 +48,13 @@
           ".validate": "!newData.exists() || (newData.isString() && newData.val().beginsWith('data:image/') && (($size === 'thumb' && newData.val().length < 120000) || ($size === 'full' && newData.val().length < 600000)))"
         }
       }
+    },
+    "jimbo_shared": {
+      "$sid": {
+        ".read": true,
+        ".write": "auth != null && (data.exists() ? data.child('uid').val() === auth.uid : newData.child('uid').val() === auth.uid)",
+        ".validate": "$sid.matches(/^[A-Za-z0-9_-]{10,24}$/) && newData.hasChildren(['uid','items','at','title']) && newData.child('title').isString() && newData.child('title').val().length < 120 && !newData.child('items').child('40').exists()"
+      }
     }
   }
 }

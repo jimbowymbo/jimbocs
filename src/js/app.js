@@ -13,6 +13,8 @@ import { THEMES, normalizeTheme } from './themes.js';
 import { mountIntro } from './intro.js';
 import { canon, canMakeWith, missingWith, rank } from './match.js';
 import { makeVersions, observePhotos, setPhotoFetcher, rememberPhoto } from './photos.js';
+import { scaleAmount, shoppingList, amountText } from './ronda.js';
+import { newShareId, shareable, shareUrl, renderPublic } from './public.js';
 
 const dbRef=ref(db);
 const fbGet=async p=>{try{const s=await get(child(dbRef,p));return s.exists()?s.val():null;}catch{return null;}};
@@ -178,6 +180,7 @@ async function loadUserData(){
   cocktails=[...base,...own];
   cocktails.sort(byName);
   myData=rM?(typeof rM==='object'?rM:JSON.parse(rM)):{};
+  ronda=(await fbGet(uPath('ronda')))||{};
   if(myData[68]&&!myData[50]){myData[50]=myData[68];delete myData[68];saveMyData();}
   myIngredients=rI&&Array.isArray(rI)?new Set(rI):new Set();
 }
@@ -255,6 +258,80 @@ window.render=function(){
   }).join('');
 };
 
+// --- Raciones y «la ronda» (lista de la compra) -------------------------------
+let ronda={},serves=1;
+function renderRecipe(c){
+  document.getElementById('servesN').textContent=serves;
+  document.getElementById('servesLbl').textContent=serves===1?'persona':'personas';
+  const inR=ronda[c.id]!=null,t=document.getElementById('rondaToggle');
+  t.textContent=inR?'✓ En la ronda':'+ A la ronda';t.classList.toggle('btn-primary',inR);
+  document.getElementById('modalIngredients').innerHTML=c.ingredients.map(i=>{
+    const have=haveIng(i.n);
+    const cls=myIngredients.size?(have?'ing-name ing-have':'ing-name ing-miss'):'ing-name';
+    return `<li><span class="${cls}">${myIngredients.size?(have?'✓ ':'✗ '):''}${sanitize(i.n)}</span><span class="ing-leader" aria-hidden="true"></span><span class="ing-amount">${sanitize(scaleAmount(i.a,serves))}</span></li>`;
+  }).join('');
+}
+const saveRonda=()=>{fbSet(uPath('ronda'),Object.keys(ronda).length?ronda:null);updateRondaCount();};
+function updateRondaCount(){const n=Object.keys(ronda).length,b=document.getElementById('rondaCount');if(b){b.hidden=!n;b.textContent=n;}}
+window.setServes=d=>{const c=cocktails.find(x=>x.id===currentId);if(!c)return;serves=Math.max(1,Math.min(20,serves+d));if(ronda[c.id]!=null){ronda[c.id]=serves;saveRonda();}renderRecipe(c);};
+window.toggleRonda=()=>{const c=cocktails.find(x=>x.id===currentId);if(!c)return;if(ronda[c.id]!=null)delete ronda[c.id];else ronda[c.id]=serves;saveRonda();renderRecipe(c);};
+window.openRonda=()=>{renderRonda();document.getElementById('rondaOverlay').classList.add('open');document.body.style.overflow='hidden';};
+window.closeRonda=()=>{document.getElementById('rondaOverlay').classList.remove('open');document.body.style.overflow='';};
+window.rondaStep=(id,d)=>{if(ronda[id]==null)return;ronda[id]=Math.max(1,Math.min(20,ronda[id]+d));saveRonda();renderRonda();};
+window.rondaRemove=id=>{delete ronda[id];saveRonda();renderRonda();};
+window.rondaClear=()=>{if(!confirm('¿Vaciar la ronda?'))return;ronda={};saveRonda();renderRonda();};
+function rondaText(){
+  const list=shoppingList(ronda,cocktails,haveIng),items=Object.entries(ronda).map(([id,n])=>[cocktails.find(c=>String(c.id)===id),n]).filter(x=>x[0]);
+  const L=['La ronda · Jimbo Cocktail Society','',...items.map(([c,n])=>`• ${c.name} ×${n}`),''];
+  const miss=list.filter(e=>!e.have),have=list.filter(e=>e.have);
+  if(myIngredients.size){L.push('Te falta:',...miss.map(e=>`- ${e.name}: ${amountText(e)}`));if(have.length)L.push('','Ya tienes:',...have.map(e=>`- ${e.name}: ${amountText(e)}`));}
+  else L.push('Ingredientes:',...list.map(e=>`- ${e.name}: ${amountText(e)}`));
+  return L.join('\n');
+}
+window.rondaCopy=async()=>{const t=rondaText(),m=document.getElementById('rondaMsg');try{await navigator.clipboard.writeText(t);m.textContent='✓ Lista copiada.';}catch{const ta=document.createElement('textarea');ta.value=t;document.body.appendChild(ta);ta.select();try{document.execCommand('copy');m.textContent='✓ Lista copiada.';}catch{m.textContent='No se ha podido copiar.';}ta.remove();}};
+function renderRonda(){
+  const body=document.getElementById('rondaBody');
+  const items=Object.entries(ronda).map(([id,n])=>[cocktails.find(c=>String(c.id)===id),n]).filter(x=>x[0]);
+  if(!items.length){body.innerHTML=`<div class="ronda-empty"><p class="quiz-sub">La ronda está vacía.</p><p class="hint">Abre un cóctel y pulsa «+ A la ronda» para planear una noche y sacar la lista de la compra.</p></div>`;return;}
+  const list=shoppingList(ronda,cocktails,haveIng);
+  const row=e=>`<li><span class="ing-name">${sanitize(e.name)}</span><span class="ing-leader" aria-hidden="true"></span><span class="ing-amount">${sanitize(amountText(e))}</span></li>`;
+  const miss=list.filter(e=>!e.have),have=list.filter(e=>e.have);
+  body.innerHTML=`<ul class="ronda-items">${items.map(([c,n])=>`<li class="ronda-item">
+      ${artHtml(c,artStyle,'thumb')}
+      <button type="button" class="ronda-name" onclick="closeRonda();openModal(${Number(c.id)})">${sanitize(c.name)}</button>
+      <span class="serves"><button type="button" class="serves-btn" onclick="rondaStep(${Number(c.id)},-1)" aria-label="Menos">−</button><strong>${n}</strong><button type="button" class="serves-btn" onclick="rondaStep(${Number(c.id)},1)" aria-label="Más">+</button></span>
+      <button type="button" class="remove-ing" onclick="rondaRemove(${Number(c.id)})" aria-label="Quitar">×</button></li>`).join('')}</ul>
+    ${myIngredients.size?`<div class="sec-title">Te falta</div>${miss.length?`<ul class="ingredients">${miss.map(row).join('')}</ul>`:'<p class="hint">Nada: lo tienes todo en la despensa.</p>'}
+      ${have.length?`<div class="sec-title">Ya tienes</div><ul class="ingredients ronda-have">${have.map(row).join('')}</ul>`:''}`
+      :`<div class="sec-title">Lista de la compra</div><ul class="ingredients">${list.map(row).join('')}</ul><p class="hint">Marca tu despensa en Configuración y separaremos lo que ya tienes.</p>`}
+    <div class="quiz-actions"><button type="button" class="btn btn-primary" onclick="rondaCopy()">Copiar lista</button><button type="button" class="btn" onclick="shareRonda()">Compartir carta</button><button type="button" class="btn btn-danger" onclick="rondaClear()">Vaciar</button></div>
+    <p class="status-msg" id="rondaMsg"></p>`;
+}
+// --- Compartir (enlace público de solo lectura) -------------------------------
+async function shareItems(items,title,msgEl){
+  msgEl.className='status-msg';msgEl.textContent='Creando enlace…';
+  const sid=newShareId();
+  try{await set(ref(db,`jimbo_shared/${sid}`),{title,by:currentUser,uid:auth.currentUser.uid,at:Date.now(),items});}
+  catch{msgEl.className='status-msg err';msgEl.textContent='No se ha podido crear el enlace.';return;}
+  const url=shareUrl(sid);
+  msgEl.innerHTML=`Enlace público (solo lectura): <a href="${sanitize(url)}" target="_blank" rel="noopener">${sanitize(url)}</a>`;
+  if(navigator.share){try{await navigator.share({title:`${title} · Jimbo`,url});return;}catch{}}
+  try{await navigator.clipboard.writeText(url);msgEl.insertAdjacentHTML('afterbegin','✓ Copiado. ');}catch{}
+}
+window.shareCocktail=()=>{const c=cocktails.find(x=>x.id===currentId);if(c)shareItems([shareable(c,serves)],c.name,document.getElementById('shareMsg'));};
+window.shareRonda=()=>{
+  const items=Object.entries(ronda).map(([id,n])=>{const c=cocktails.find(x=>String(x.id)===id);return c?shareable(c,n):null;}).filter(Boolean);
+  if(items.length)shareItems(items,`La ronda de ${currentUser}`,document.getElementById('rondaMsg'));
+};
+async function showPublicCarta(sid){
+  const root=document.getElementById('publicView'),appUrl=location.pathname;
+  document.getElementById('splashLoading').classList.add('hidden');
+  root.hidden=false;
+  let data=null;try{data=await fbGet(`jimbo_shared/${sid}`);}catch{}
+  if(!data){root.innerHTML=`<div class="pub-missing"><h2 class="quiz-q">Esta carta ya no existe</h2><p><a class="btn btn-primary" href="${sanitize(appUrl)}">Ir a Jimbo</a></p></div>`;return;}
+  document.title=`${data.title||'Carta'} · Jimbo Cocktail Society`;
+  renderPublic(root,data,appUrl);
+}
 window.openModal=function(id){
   currentId=id;currentRating=0;editPhoto=null;
   const c=cocktails.find(x=>x.id===id);if(!c)return;
@@ -264,11 +341,9 @@ window.openModal=function(id){
   if(by){by.hidden=!c.author;by.innerHTML=c.author?`Creado por <strong>${sanitize(c.author)}</strong>${c.origin?` · ${sanitize(c.origin)}`:''}`:'';}
   document.getElementById('modalTaste').textContent=c.taste||'';
   document.getElementById('modalImgWrap').innerHTML=artHtml(c,artStyle,'modal');
-  document.getElementById('modalIngredients').innerHTML=c.ingredients.map(i=>{
-    const have=haveIng(i.n);
-    const cls=myIngredients.size?(have?'ing-name ing-have':'ing-name ing-miss'):'ing-name';
-    return `<li><span class="${cls}">${myIngredients.size?(have?'✓ ':'✗ '):''}${sanitize(i.n)}</span><span class="ing-leader" aria-hidden="true"></span><span class="ing-amount">${sanitize(i.a)}</span></li>`;
-  }).join('');
+  serves=ronda[id]||1;
+  document.getElementById('shareMsg').textContent='';
+  renderRecipe(c);
   document.getElementById('modalInstructions').textContent=c.instructions;
   document.getElementById('modalGlass').textContent=c.glass||'—';
   document.getElementById('editImgUrl').value=c.photo?'(foto guardada)':(c.img||'');
@@ -378,7 +453,7 @@ window.logout=(auto=false)=>{
   clearTimeout(_sesTimer);clearTimeout(_sesWarn);clearInterval(_sesInterval);
   document.getElementById('sessionWarning').style.display='none';
   currentUser=null;myData={};myIngredients=new Set();
-  cocktails=[];selectedLiquors=new Set();selectedCat='all';gridSize=1;artStyle='ilustracion';housePickId=null;
+  ronda={};updateRondaCount();cocktails=[];selectedLiquors=new Set();selectedCat='all';gridSize=1;artStyle='ilustracion';housePickId=null;
   document.getElementById('grid').style.gridTemplateColumns='';
   document.getElementById('app').style.display='none';
   closeModalDirect();closeConfig();closeQuiz();
@@ -585,7 +660,7 @@ async function loginAs(username){
   setTimeout(()=>{
     document.getElementById('splashLoading').classList.add('hidden');
     document.getElementById('app').style.display='block';
-    buildChips();render();addIngRow();
+    buildChips();render();addIngRow();updateRondaCount();
     migrateLegacyPhotos();
     document.getElementById('mProfile').innerHTML=profileHtml(null);
     applyGridSize(gridSize);
@@ -603,6 +678,9 @@ async function init(){
     import('./demo/showcase.js').then(m=>m.mountShowcase());
     return;
   }
+  // Carta compartida: vista pública sin iniciar sesión.
+  const sid=new URLSearchParams(location.search).get('carta');
+  if(sid&&/^[A-Za-z0-9_-]{10,24}$/.test(sid)){await showPublicCarta(sid);return;}
   // Sesión guardada por Firebase Auth en este navegador.
   setProgress(70,'Recordando tu perfil…');
   const restored=await Auth.restoreSession();
