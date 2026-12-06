@@ -716,3 +716,6 @@ header::after { content: ''; position: absolute; left: 0; right: 0; bottom: 0; h
   .card-body { padding: 10px 8px 12px; }
   .tab, .cfg-tab { padding: 10px 9px; letter-spacing: .1em; }
 }
+.modal-author { margin-top: 6px; font-size: 13px; color: var(--ink-2); }
+.modal-author strong { font-family: var(--font-display); font-style: italic; font-weight: var(--display-weight); font-size: 1.05em; color: var(--ink); }
+.modal-author[hidden] { display: none; }
